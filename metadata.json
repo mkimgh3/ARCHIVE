@@ -1,0 +1,6 @@
+{
+  "name": "Mark Kim Ceramic Archive",
+  "description": "Brutalist ceramic specimen archive and exhibition portfolio for artist Mark Kim.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

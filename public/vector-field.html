@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vector Field Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Touch-driven 2D vector field. Place sources, sinks and vortices, then probe divergence and curl with a paddle wheel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: full-bleed field canvas as the instrument; caption floats over its top edge, controls sit in a thumb-zone dock. */
+:root {
+  --bg: #EEF0EE; --bg0: #EEF0EE00; --veil: #EEF0EEE6;
+  --ink: #15191B; --muted: #5B6568; --rule: #C5CCCA; --sel: #DFE4E2;
+  --pos: #B4412B;  /* iron oxide red: positive divergence / counter-clockwise curl */
+  --neg: #2356A3;  /* cobalt blue: negative */
+  --scrim: #15191B59;
+  --display: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --body: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C0E0F; --bg0: #0C0E0F00; --veil: #0C0E0FE6;
+    --ink: #E4E8E6; --muted: #8C9699; --rule: #2B3133; --sel: #1A1F21;
+    --pos: #EC7E5D; --neg: #6D9EEE; --scrim: #000000A0;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C0E0F; --bg0: #0C0E0F00; --veil: #0C0E0FE6;
+  --ink: #E4E8E6; --muted: #8C9699; --rule: #2B3133; --sel: #1A1F21;
+  --pos: #EC7E5D; --neg: #6D9EEE; --scrim: #000000A0;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  height: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+body {
+  height: 100%; margin: 0; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.4 var(--body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.app { height: 100%; display: flex; flex-direction: column; }
+
+/* ---- Field ---- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+.top {
+  position: absolute; inset: 0 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 12px;
+  padding-block: 12px 30px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) 45%, var(--bg0) 100%);
+  pointer-events: none;
+}
+.brand {
+  margin: 0; font-family: var(--display); font-stretch: 125%; font-weight: 700;
+  font-size: 11px; line-height: 1.3; letter-spacing: .16em; text-transform: uppercase;
+}
+.brand .sc { color: var(--muted); font-weight: 600; }
+.cap { grid-column: 1 / -1; margin: 0; font-size: 13.5px; line-height: 1.38; max-width: 54ch; text-wrap: pretty; }
+.top .chip { pointer-events: auto; height: 30px; padding: 0 11px; background: var(--veil); }
+
+.tag {
+  position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;
+  display: grid; grid-template-columns: auto auto auto; column-gap: .75em;
+  padding: 5px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--veil);
+  font: 400 11px/1.5 var(--mono); font-variant-numeric: tabular-nums; white-space: pre;
+}
+.tag .k, .tag .g { color: var(--muted); }
+
+.toast {
+  position: absolute; left: 50%; bottom: 14px; max-width: calc(100% - 32px);
+  transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
+  padding: 7px 13px; border-radius: 999px; background: var(--ink); color: var(--bg);
+  font-size: 13px; line-height: 1.3; text-align: center;
+  transition: opacity .25s ease, transform .25s ease;
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---- Dock ---- */
+.dock {
+  position: relative; flex: none; display: flex; flex-direction: column; gap: 8px;
+  padding-block: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-top: 1px solid var(--rule); background: var(--bg);
+}
+.tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tool {
+  height: 56px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  border: 1px solid var(--rule); border-radius: 8px; background: transparent; cursor: pointer; touch-action: manipulation;
+  font: 600 9.5px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+}
+.tool svg { width: 22px; height: 22px; flex: none; }
+.tool[aria-checked="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--sel); }
+
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  height: 38px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--rule); border-radius: 8px; background: transparent; cursor: pointer; touch-action: manipulation;
+  font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap;
+}
+.chip .l { color: var(--muted); font-weight: 500; }
+.chip b { font-weight: 650; }
+.chip.grow { flex: 1 1 auto; justify-content: space-between; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip[aria-pressed="true"] .l { color: inherit; opacity: .7; }
+.chip:disabled { opacity: .4; cursor: default; }
+
+.trash {
+  position: absolute; inset: 6px max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
+  display: none; align-items: center; justify-content: center;
+  border: 1.5px dashed var(--muted); border-radius: 10px; background: var(--bg); color: var(--muted);
+  font: 600 11px/1 var(--display); font-stretch: 112%; letter-spacing: .14em; text-transform: uppercase;
+}
+.app.dragging .trash { display: flex; }
+.trash.hot { border-color: var(--pos); border-style: solid; color: var(--pos); background: var(--sel); }
+
+/* ---- Guide sheet ---- */
+.sheet-wrap { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet {
+  position: relative; max-height: 88%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding-top: 0; padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-top: 1px solid var(--rule); border-radius: 14px 14px 0 0; background: var(--bg);
+}
+.sheet-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  padding-block: 12px 10px; background: var(--bg); border-bottom: 1px solid var(--rule);
+}
+.sheet-head h2 { margin: 0; font: 700 12px/1 var(--display); font-stretch: 125%; letter-spacing: .16em; text-transform: uppercase; }
+.sheet h3 {
+  margin: 24px 0 10px; color: var(--muted);
+  font: 700 10.5px/1 var(--display); font-stretch: 125%; letter-spacing: .16em; text-transform: uppercase;
+}
+.sheet p, .sheet li { margin: 0; font-size: 14px; line-height: 1.5; max-width: 62ch; }
+.sheet p + p { margin-top: 10px; }
+.sheet ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
+.sheet .note { margin-top: 8px; color: var(--muted); font: 400 12.5px/1.45 var(--mono); }
+.scenes { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.scene {
+  display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: left; min-width: 0;
+  border: 1px solid var(--rule); border-radius: 8px; background: transparent; cursor: pointer; touch-action: manipulation;
+}
+.scene b { font-size: 15px; font-weight: 650; }
+.scene span { color: var(--muted); font-size: 13px; line-height: 1.38; }
+.scene[aria-current="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
+.marks div { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.marks svg { width: 24px; height: 24px; flex: none; }
+.legend { display: grid; gap: 14px; }
+.legend .it { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: start; }
+.legend svg { width: 44px; height: 44px; }
+.legend b { font-weight: 650; }
+
+.ln-ink { stroke: var(--ink); } .ln-mut { stroke: var(--muted); } .ln-bg { stroke: var(--bg); }
+.ln-pos { stroke: var(--pos); } .ln-neg { stroke: var(--neg); }
+.fi-ink { fill: var(--ink); } .fi-pos { fill: var(--pos); } .fi-neg { fill: var(--neg); }
+
+/* Phone on its side: dock becomes a side rail so the field keeps its height. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app { flex-direction: row; }
+  .dock { width: min(300px, 42%); overflow-y: auto; border-top: 0; border-left: 1px solid var(--rule); padding-left: 12px; }
+  .tool { height: 44px; }
+  .tool span { display: none; }
+  .cap { font-size: 12.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="stage" id="stage">
+    <canvas id="cv" aria-label="Vector field. Drag to probe; tap with a tool selected to place markers."></canvas>
+    <div class="tag" id="tag" aria-hidden="true">
+      <span class="k">u, v</span><span id="tU">+0.00</span><span id="tV">+0.00</span>
+      <span class="k">|F|</span><span id="tM"> 0.00</span><span></span>
+      <span class="k">∇·F</span><span id="tD"> 0.00</span><span class="g" id="tDg">area kept</span>
+      <span class="k">∇×F</span><span id="tC"> 0.00</span><span class="g" id="tCg">no spin</span>
+    </div>
+    <header class="top">
+      <h1 class="brand">Vector Field Lab <span class="sc" id="sceneName">· Drain</span></h1>
+      <button class="chip" id="guideBtn" type="button">Guide</button>
+      <p class="cap" id="caption"></p>
+    </header>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <nav class="dock" aria-label="Field controls">
+    <div class="tools" role="radiogroup" aria-label="Tool">
+      <button class="tool" type="button" role="radio" data-tool="probe" aria-checked="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" class="ln-mut" stroke-width="1.3" stroke-dasharray="1.6 2.4"/><path d="M12 5.5v13M5.5 12h13" class="ln-ink" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.9" class="fi-ink"/></svg>
+        <span>Probe</span>
+      </button>
+      <button class="tool" type="button" role="radio" data-tool="source" aria-checked="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" class="fi-pos"/><path d="M12 8v8M8 12h8" class="ln-bg" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <span>Source</span>
+      </button>
+      <button class="tool" type="button" role="radio" data-tool="sink" aria-checked="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" class="fi-neg"/><path d="M8 12h8" class="ln-bg" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <span>Sink</span>
+      </button>
+      <button class="tool" type="button" role="radio" data-tool="ccw" aria-checked="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" class="ln-pos" stroke-width="2"/><path d="M8.4 4 L13.4 1.2 L13.4 6.8 Z" class="fi-pos"/><circle cx="12" cy="12" r="1.9" class="fi-pos"/></svg>
+        <span>Vortex ↺</span>
+      </button>
+      <button class="tool" type="button" role="radio" data-tool="cw" aria-checked="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" class="ln-neg" stroke-width="2"/><path d="M15.6 4 L10.6 1.2 L10.6 6.8 Z" class="fi-neg"/><circle cx="12" cy="12" r="1.9" class="fi-neg"/></svg>
+        <span>Vortex ↻</span>
+      </button>
+    </div>
+    <div class="row">
+      <button class="chip grow" id="sceneBtn" type="button"><span class="l">Scene</span><b id="sceneLbl">Drain</b></button>
+      <button class="chip" id="shadeBtn" type="button"><span class="l">Shade</span><b id="shadeLbl">Curl</b></button>
+      <button class="chip" id="evolveBtn" type="button" aria-pressed="false">Evolve</button>
+      <button class="chip" id="clearBtn" type="button">Clear</button>
+    </div>
+    <div class="trash" id="trash">Drop here to remove</div>
+  </nav>
+
+  <div class="sheet-wrap" id="sheet" hidden>
+    <div class="scrim" id="scrim"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <h2 id="sheetTitle">Guide</h2>
+        <button class="chip" id="closeBtn" type="button">Done</button>
+      </div>
+
+      <h3>Scenes</h3>
+      <div class="scenes" id="scenes"></div>
+
+      <h3>Background flow</h3>
+      <div class="seg" id="bases"></div>
+      <p class="note" id="baseNote"></p>
+
+      <h3>Shading</h3>
+      <div class="seg" id="shades"></div>
+      <p class="note">Iron red is positive, cobalt is negative. Speed shades by magnitude only.</p>
+
+      <h3>Layers</h3>
+      <div class="seg">
+        <button class="chip" id="arrowsBtn" type="button" aria-pressed="true">Arrows</button>
+        <button class="chip" id="partsBtn" type="button" aria-pressed="true">Particles</button>
+      </div>
+
+      <h3>Markers</h3>
+      <div class="marks" id="marks"></div>
+      <p>Colour gives the sign, shape gives the kind. Each marker has a small core. Inside it, a source spreads evenly and a vortex turns like a solid disc. Outside it, the field falls off as 1/r.</p>
+
+      <h3>Reading the probe</h3>
+      <div class="legend" id="legend"></div>
+
+      <h3>Gestures</h3>
+      <ul>
+        <li>With Probe selected, drag anywhere to measure. Under a finger the probe rides a little above your fingertip.</li>
+        <li>With Source, Sink or a Vortex selected, tap to place one (up to 16).</li>
+        <li>Drag any marker to move it. Two fingers move two markers at once.</li>
+        <li>Tap a marker to flip its sign.</li>
+        <li>Drag a marker onto the toolbar to remove it.</li>
+        <li>Evolve lets vortices drift in the flow made by everything else. Sources and sinks stay pinned.</li>
+      </ul>
+
+      <h3>Why the two puzzles work</h3>
+      <p><b>Circling without curl (Drain).</b> Around a free vortex, speed falls off as 1/r. The inner side of the paddle is pushed harder than the outer side, and that difference exactly cancels the turning of the stream. The paddle keeps facing the same way as it goes round. On the potter’s wheel, speed grows with r, the two effects add, and every paddle turns.</p>
+      <p><b>Spin without circling (Shear).</b> In F = (ky, 0) the layer above moves faster than the layer below. The top of the paddle is pushed harder than the bottom, so it turns clockwise even though every streamline is straight.</p>
+      <p><b>Analogy.</b> A source is the 2D electric field of a line charge. A vortex is the magnetic field around a wire carrying current out of the screen. Same 1/r falloff, turned 90°. Divergence finds the charge; curl finds the current.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const CORE = 0.085, CORE2 = CORE * CORE;     // Rankine core radius, world units
+  const SRC = 1.0, VTX = 1.3, MAX_EL = 16;
+  const P = { wind: 0.55, omega: 0.7, shear: 0.55, strain: 0.5, swell: 0.32 };
+  const HIST = 9;                              // trail samples kept per particle
+  const RING_N = 18, RING_PX = 26, RING_LIFE = 2.4;
+  const PROBE_LIFT = 64;                       // keeps the probe visible above a fingertip
+
+  const BASES = {
+    none:   ['None',   'F = 0. Only the markers make flow.'],
+    wind:   ['Wind',   'F = (U, 0). Uniform: no curl, no divergence.'],
+    wheel:  ['Wheel',  'F = Ω(−y, x). Solid-body rotation: curl = 2Ω everywhere.'],
+    shear:  ['Shear',  'F = (ky, 0). Straight streamlines, yet curl = −k.'],
+    strain: ['Strain', 'F = (sx, −sy). Stretches one way, squeezes the other. Curl 0, divergence 0.'],
+    swell:  ['Swell',  'F = g(x, y). Uniform expansion: divergence = 2g with no source point.'],
+  };
+  const SHADES = ['off', 'speed', 'curl', 'div'];
+  const SHADE_NAME = { off: 'Off', speed: 'Speed', curl: 'Curl', div: 'Div' };
+  const TOOLS = {
+    probe:  { hint: 'Drag to measure. Drag a marker to move it.' },
+    source: { src: true,  s:  SRC, hint: 'Tap to place a source.' },
+    sink:   { src: true,  s: -SRC, hint: 'Tap to place a sink.' },
+    ccw:    { src: false, s:  VTX, hint: 'Tap to place a ↺ vortex.' },
+    cw:     { src: false, s: -VTX, hint: 'Tap to place a ↻ vortex.' },
+  };
+  const CUSTOM_CAP = 'Your own field. Probe anywhere to read its divergence and curl.';
+
+  // Element spec: [isSource, signed strength, x, y]. World units: the short side of the field spans −1..1.
+  const SCENES = [
+    { id: 'drain', name: 'Drain', base: 'none', shade: 'curl', probe: [0.42, 0.38],
+      cap: 'Sink + vortex. Fluid circles the drain, yet outside the core the paddle wheel holds still: zero curl.',
+      els: () => [[true, -1.0, 0, 0], [false, 1.6, 0, 0]] },
+    { id: 'wheel', name: 'Potter’s wheel', base: 'wheel', shade: 'curl', probe: [0.45, 0.25],
+      cap: 'Solid-body rotation, like clay on the wheel. Curl is 2Ω everywhere, so every paddle turns with the wheel.',
+      els: () => [] },
+    { id: 'shear', name: 'Shear', base: 'shear', shade: 'curl', probe: [0.3, 0.45],
+      cap: 'Straight streamlines, nonzero curl. The faster layer above pushes the top of the paddle, so it turns clockwise.',
+      els: () => [] },
+    { id: 'oval', name: 'Body in wind', base: 'wind', shade: 'speed', probe: [0.05, 0.62],
+      cap: 'Wind + source + sink. The flow parts around a closed oval as if a solid body sat there.',
+      els: () => [[true, 0.9, -0.3, 0], [true, -0.9, 0.3, 0]] },
+    { id: 'pair', name: 'Vortex pair', base: 'none', shade: 'curl', evolve: true, probe: [0.55, 0.2],
+      cap: 'Opposite vortices push each other along, like a smoke ring sliced in half. They carry fluid with them.',
+      els: v => [[false, 1.3, -0.25, v.yB * 0.6], [false, -1.3, 0.25, v.yB * 0.6]] },
+    { id: 'orbit', name: 'Orbiting pair', base: 'none', shade: 'curl', evolve: true, probe: [0, 0.62],
+      cap: 'Two same-sign vortices orbit their common centre without merging.',
+      els: () => [[false, 1.3, -0.28, 0], [false, 1.3, 0.28, 0]] },
+    { id: 'charges', name: 'Source and sink', base: 'none', shade: 'div', probe: [0.5, 0],
+      cap: 'A source and a sink, like a positive and a negative charge. Divergence lives only inside the two discs.',
+      els: () => [[true, 1.0, 0, 0.45], [true, -1.0, 0, -0.45]] },
+    { id: 'strain', name: 'Strain', base: 'strain', shade: 'speed', probe: [0.35, 0.35],
+      cap: 'Pure strain. The dot ring stretches into an ellipse, but the paddle never turns and the area never changes.',
+      els: () => [] },
+    { id: 'blank', name: 'Blank', base: 'none', shade: 'off', probe: [0, 0],
+      cap: 'Empty field. Pick a tool below and tap to place sources, sinks and vortices.',
+      els: () => [] },
+  ];
+
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const S = { els: [], base: 'none', shade: 'curl', tool: 'probe', evolve: false, arrows: true, particles: !reduceMotion, scene: 'drain' };
+
+  const $ = id => document.getElementById(id);
+  const app = $('app'), stage = $('stage'), cv = $('cv'), ctx = cv.getContext('2d');
+  const statCv = document.createElement('canvas'), sctx = statCv.getContext('2d');
+  const shadeCv = document.createElement('canvas'), hctx = shadeCv.getContext('2d');
+  const tag = $('tag'), toastEl = $('toast'), trash = $('trash'), sheet = $('sheet');
+  const toolBtns = [...document.querySelectorAll('.tool')];
+  let shadeImg = null;
+
+  let W = 1, H = 1, dpr = 1, cx = 0, cy = 0, sc = 1, xL = -1, xR = 1, yB = -1, yT = 1;
+  let dirty = true;
+  let VX = 0, VY = 0, DV = 0, CU = 0;          // outputs of vel() and divCurl(), kept allocation-free
+  let sources = [], sinks = [];
+
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+  // ---------- Field ----------
+  function vel(x, y, skip) {
+    let u = 0, v = 0;
+    switch (S.base) {
+      case 'wind':   u = P.wind; break;
+      case 'wheel':  u = -P.omega * y; v = P.omega * x; break;
+      case 'shear':  u = P.shear * y; break;
+      case 'strain': u = P.strain * x; v = -P.strain * y; break;
+      case 'swell':  u = P.swell * x; v = P.swell * y; break;
+    }
+    const els = S.els;
+    for (let i = 0; i < els.length; i++) {
+      const e = els[i];
+      if (e === skip) continue;
+      const dx = x - e.x, dy = y - e.y;
+      let r2 = dx * dx + dy * dy;
+      if (r2 < CORE2) r2 = CORE2;               // Rankine core: linear inside, 1/r outside
+      const k = e.s / (TAU * r2);
+      if (e.src) { u += k * dx; v += k * dy; } else { u -= k * dy; v += k * dx; }
+    }
+    VX = u; VY = v;
+  }
+
+  // Exact divergence and curl. Outside every core the markers contribute nothing.
+  function divCurl(x, y) {
+    let d = S.base === 'swell' ? 2 * P.swell : 0;
+    let c = S.base === 'wheel' ? 2 * P.omega : S.base === 'shear' ? -P.shear : 0;
+    for (const e of S.els) {
+      const dx = x - e.x, dy = y - e.y;
+      if (dx * dx + dy * dy < CORE2) {
+        const q = e.s / (Math.PI * CORE2);
+        if (e.src) d += q; else c += q;
+      }
+    }
+    DV = d; CU = c;
+  }
+
+  function classify() {
+    sources = S.els.filter(e => e.src && e.s > 0);
+    sinks = S.els.filter(e => e.src && e.s < 0);
+  }
+
+  // ---------- Theme ----------
+  const T = {};
+  function hex(s) {
+    s = s.trim().replace('#', '');
+    if (s.length === 3) s = s.split('').map(c => c + c).join('');
+    const n = parseInt(s.slice(0, 6), 16) || 0;
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  function readTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    for (const k of ['bg', 'ink', 'muted', 'pos', 'neg']) T[k] = hex(cs.getPropertyValue('--' + k));
+    T.part = [0.8, 0.52, 0.3, 0.13].map(a => rgba(T.ink, a));
+    T.arrow = [0.2, 0.4, 0.66].map(a => rgba(T.ink, a));
+    T.inkS = rgba(T.ink, 1); T.mutS = rgba(T.muted, 0.9); T.bgS = rgba(T.bg, 1);
+    T.halo = rgba(T.bg, 0.62); T.held = rgba(T.ink, 0.45);
+    T.posS = rgba(T.pos, 1); T.negS = rgba(T.neg, 1);
+    dirty = true;
+  }
+
+  // ---------- Particles ----------
+  let N = 0, px, py, age, life, hx, hy, head = 0;
+  function spawn(i, scatterAge) {
+    let x, y;
+    if (sources.length && Math.random() < 0.3) {
+      const e = sources[(Math.random() * sources.length) | 0];
+      const a = Math.random() * TAU, r = CORE * Math.sqrt(Math.random());
+      x = e.x + r * Math.cos(a); y = e.y + r * Math.sin(a);
+    } else {
+      x = xL + Math.random() * (xR - xL);
+      y = yB + Math.random() * (yT - yB);
+    }
+    px[i] = x; py[i] = y;
+    life[i] = 1.4 + Math.random() * 3;
+    age[i] = scatterAge ? Math.random() * life[i] : 0;
+    for (let k = 0, o = i * HIST; k < HIST; k++) { hx[o + k] = x; hy[o + k] = y; }
+  }
+  function initParticles() {
+    N = Math.round(clamp(W * H / 240, 500, 2400));
+    px = new Float32Array(N); py = new Float32Array(N);
+    age = new Float32Array(N); life = new Float32Array(N);
+    hx = new Float32Array(N * HIST); hy = new Float32Array(N * HIST);
+    respawnAll();
+  }
+  function respawnAll() { classify(); for (let i = 0; i < N; i++) spawn(i, true); }
+
+  function stepParticles(dt) {
+    head = (head + 1) % HIST;
+    const m = 0.08, sinkR2 = (CORE * 0.55) ** 2;
+    for (let i = 0; i < N; i++) {
+      let x = px[i], y = py[i];
+      vel(x, y);
+      let u = VX, v = VY;
+      const n = Math.min(5, 1 + ((Math.hypot(u, v) * dt / 0.01) | 0));   // substep fast regions
+      const h = dt / n;
+      for (let s = 0; s < n; s++) {
+        if (s) { vel(x, y); u = VX; v = VY; }
+        vel(x + u * h * 0.5, y + v * h * 0.5);  // midpoint RK2
+        x += VX * h; y += VY * h;
+      }
+      age[i] += dt;
+      let dead = age[i] > life[i] || x < xL - m || x > xR + m || y < yB - m || y > yT + m;
+      if (!dead) for (const e of sinks) {
+        const dx = x - e.x, dy = y - e.y;
+        if (dx * dx + dy * dy < sinkR2) { dead = true; break; }
+      }
+      if (dead) spawn(i, false);
+      else { px[i] = x; py[i] = y; hx[i * HIST + head] = x; hy[i * HIST + head] = y; }
+    }
+  }
+
+  function drawParticles() {
+    ctx.lineWidth = 1.15; ctx.lineCap = 'butt';
+    for (let b = 0; b < 4; b++) {
+      ctx.beginPath();
+      for (let k = b * 2; k < b * 2 + 2 && k < HIST - 1; k++) {
+        const a = (head - k + HIST) % HIST, c = (head - k - 1 + HIST) % HIST;
+        for (let i = 0, o = 0; i < N; i++, o += HIST) {
+          const x0 = hx[o + a], y0 = hy[o + a], x1 = hx[o + c], y1 = hy[o + c];
+          if (x0 === x1 && y0 === y1) continue;
+          ctx.moveTo(cx + x0 * sc, cy - y0 * sc);
+          ctx.lineTo(cx + x1 * sc, cy - y1 * sc);
+        }
+      }
+      ctx.strokeStyle = T.part[b];
+      ctx.stroke();
+    }
+  }
+
+  // ---------- Static layer: shading + arrow grid ----------
+  function drawStatic() {
+    classify();
+    sctx.clearRect(0, 0, W, H);
+    if (S.shade !== 'off') drawShade();
+    if (S.arrows) drawArrows();
+  }
+
+  function drawShade() {
+    const C = 5, cols = Math.ceil(W / C), rows = Math.ceil(H / C);
+    if (shadeCv.width !== cols || shadeCv.height !== rows || !shadeImg) {
+      shadeCv.width = cols; shadeCv.height = rows;
+      shadeImg = hctx.createImageData(cols, rows);
+    }
+    const d = shadeImg.data, mode = S.shade;
+    let p = 0;
+    for (let j = 0; j < rows; j++) {
+      const y = (cy - (j + 0.5) * C) / sc;
+      for (let i = 0; i < cols; i++, p += 4) {
+        const x = ((i + 0.5) * C - cx) / sc;
+        let col = T.ink, a = 0;
+        if (mode === 'speed') {
+          vel(x, y);
+          const mag = Math.hypot(VX, VY);
+          a = 0.22 * mag / (mag + 0.45);
+        } else {
+          divCurl(x, y);
+          const val = mode === 'curl' ? CU : DV;
+          if (val !== 0) {
+            const t = Math.min(1, Math.abs(val) / 1.6);
+            a = 0.08 + 0.36 * Math.pow(t, 0.7);
+            col = val > 0 ? T.pos : T.neg;
+          }
+        }
+        d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2]; d[p + 3] = a * 255;
+      }
+    }
+    hctx.putImageData(shadeImg, 0, 0);
+    sctx.imageSmoothingEnabled = true;
+    sctx.drawImage(shadeCv, 0, 0, cols * C, rows * C);
+  }
+
+  function drawArrows() {
+    const G = W < 520 ? 28 : 32;
+    const ox = (W % G) / 2 + G / 2, oy = (H % G) / 2 + G / 2;
+    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    const hc = Math.cos(0.5), hs = Math.sin(0.5);
+    for (let sy = oy; sy < H; sy += G) {
+      for (let sx = ox; sx < W; sx += G) {
+        vel((sx - cx) / sc, (cy - sy) / sc);
+        const mag = Math.hypot(VX, VY);
+        if (mag < 1e-6) { paths[0].moveTo(sx - 0.6, sy); paths[0].lineTo(sx + 0.6, sy); continue; }
+        const g = mag / (mag + 0.4);
+        const len = G * 0.8 * (0.22 + 0.78 * g);
+        const ux = VX / mag, uy = -VY / mag;
+        const x1 = sx + ux * len / 2, y1 = sy + uy * len / 2;
+        const p = paths[g < 0.3 ? 0 : g < 0.6 ? 1 : 2];
+        p.moveTo(sx - ux * len / 2, sy - uy * len / 2); p.lineTo(x1, y1);
+        const L = Math.min(4.5, len * 0.36), bx = -ux, by = -uy;
+        p.moveTo(x1 + L * (bx * hc - by * hs), y1 + L * (bx * hs + by * hc));
+        p.lineTo(x1, y1);
+        p.lineTo(x1 + L * (bx * hc + by * hs), y1 + L * (-bx * hs + by * hc));
+      }
+    }
+    sctx.lineWidth = 1.2; sctx.lineCap = 'round'; sctx.lineJoin = 'round';
+    paths.forEach((p, k) => { sctx.strokeStyle = T.arrow[k]; sctx.stroke(p); });
+  }
+
+  // ---------- Markers ----------
+  const markerR = () => Math.max(11, CORE * sc);
+  function drawMarkers() {
+    const R = markerR();
+    for (const e of S.els) if (e.src) drawSource(e, R);
+    for (const e of S.els) if (!e.src) drawVortex(e, R);
+  }
+  function halo(x, y, R) {
+    ctx.beginPath(); ctx.arc(x, y, R + 7, 0, TAU);
+    ctx.strokeStyle = T.held; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  // Markers leave their core visible: that disc is the only place divergence or curl is nonzero.
+  function drawSource(e, R) {
+    const x = cx + e.x * sc, y = cy - e.y * sc, col = e.s > 0 ? T.posS : T.negS;
+    if (e.held) halo(x, y, R);
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU);
+    ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.stroke();
+    const r = Math.max(8, R * 0.62);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+    ctx.fillStyle = col; ctx.fill();
+    const a = r * 0.5;
+    ctx.beginPath(); ctx.moveTo(x - a, y); ctx.lineTo(x + a, y);
+    if (e.s > 0) { ctx.moveTo(x, y - a); ctx.lineTo(x, y + a); }
+    ctx.strokeStyle = T.bgS; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  function drawVortex(e, R) {
+    const x = cx + e.x * sc, y = cy - e.y * sc, col = e.s > 0 ? T.posS : T.negS;
+    if (e.held) halo(x, y, R);
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke();
+    const f = R / 16, dir = e.s > 0 ? -1 : 1;  // arrowhead on top of the ring points along the spin
+    ctx.beginPath();
+    ctx.moveTo(x + dir * 6 * f, y - R);
+    ctx.lineTo(x - dir * 3 * f, y - R - 5 * f);
+    ctx.lineTo(x - dir * 3 * f, y - R + 5 * f);
+    ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
+  }
+
+  function hit(sx, sy, slop) {
+    const R = markerR();
+    let best = null, bd = (R + slop) ** 2;
+    for (const wantSrc of [false, true]) {      // vortices are drawn on top, so they win ties
+      for (const e of S.els) {
+        if (e.src !== wantSrc) continue;
+        const dx = cx + e.x * sc - sx, dy = cy - e.y * sc - sy, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = e; }
+      }
+    }
+    return best;
+  }
+
+  // ---------- Probe: paddle wheel + material ring ----------
+  const probe = { x: 0.42, y: 0.38, th: 0, t: 0, drift: 0, u: 0, v: 0, div: 0, curl: 0,
+                  rx: new Float32Array(RING_N), ry: new Float32Array(RING_N) };
+  function resetRing() {
+    const R0 = RING_PX / sc;
+    for (let k = 0; k < RING_N; k++) {
+      probe.rx[k] = R0 * Math.cos(k / RING_N * TAU);
+      probe.ry[k] = R0 * Math.sin(k / RING_N * TAU);
+    }
+    probe.t = 0;
+  }
+  function stepProbe(dt) {
+    divCurl(probe.x, probe.y);
+    probe.div = DV; probe.curl = CU;
+    probe.th += 0.5 * CU * dt;                  // a small paddle wheel turns at half the curl
+    vel(probe.x, probe.y);
+    const u0 = VX, v0 = VY;
+    probe.u = u0; probe.v = v0;
+    // The ring is a blob of fluid seen by someone riding with it: only velocity differences move it.
+    const R0 = RING_PX / sc, h = dt / 2;
+    let reset = (probe.t += dt) > RING_LIFE;
+    for (let s = 0; s < 2 && !reset; s++) {
+      for (let k = 0; k < RING_N; k++) {
+        vel(probe.x + probe.rx[k], probe.y + probe.ry[k]);
+        probe.rx[k] += (VX - u0) * h; probe.ry[k] += (VY - v0) * h;
+        const r = Math.hypot(probe.rx[k], probe.ry[k]);
+        if (r > 2.4 * R0 || r < 0.2 * R0) reset = true;
+      }
+    }
+    if (reset) resetRing();
+  }
+  function drawProbe() {
+    const x = cx + probe.x * sc, y = cy - probe.y * sc, R0 = RING_PX;
+    ctx.beginPath(); ctx.arc(x, y, R0 + 6, 0, TAU); ctx.fillStyle = T.halo; ctx.fill();
+    ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.arc(x, y, R0, 0, TAU);
+    ctx.strokeStyle = T.mutS; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+
+    ctx.fillStyle = T.inkS;
+    ctx.beginPath();
+    for (let k = 0; k < RING_N; k++) {
+      const dx = x + probe.rx[k] * sc, dy = y - probe.ry[k] * sc;
+      ctx.moveTo(dx + 2.2, dy); ctx.arc(dx, dy, 2.2, 0, TAU);
+    }
+    ctx.fill();
+
+    const Rp = R0 * 0.6;
+    ctx.beginPath();
+    for (let b = 0; b < 4; b++) {
+      const a = probe.th + b * Math.PI / 2;
+      ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * Rp, y - Math.sin(a) * Rp);
+    }
+    ctx.strokeStyle = T.inkS; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 3.2, 0, TAU); ctx.fill();
+
+    const mag = Math.hypot(probe.u, probe.v);
+    if (mag > 1e-6) {
+      const ux = probe.u / mag, uy = -probe.v / mag, g = mag / (mag + 0.4);
+      const r0 = R0 + 8, r1 = r0 + 10 + 30 * g;
+      const tx = x + ux * (r1 + 6), ty = y + uy * (r1 + 6);
+      ctx.beginPath(); ctx.moveTo(x + ux * r0, y + uy * r0); ctx.lineTo(x + ux * r1, y + uy * r1);
+      ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tx, ty);
+      ctx.lineTo(tx - ux * 9 - uy * 4.5, ty - uy * 9 + ux * 4.5);
+      ctx.lineTo(tx - ux * 9 + uy * 4.5, ty - uy * 9 - ux * 4.5);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // ---------- Readout tag ----------
+  const tU = $('tU'), tV = $('tV'), tM = $('tM'), tD = $('tD'), tDg = $('tDg'), tC = $('tC'), tCg = $('tCg');
+  let tagW = 180, tagH = 70, lastTag = '';
+  function fmt(v, signed = true) {
+    const a = Math.abs(v);
+    if (a < 0.005) return ' 0.00';
+    const s = a >= 100 ? a.toFixed(0) : a >= 10 ? a.toFixed(1) : a.toFixed(2);
+    return (signed ? (v < 0 ? '−' : '+') : ' ') + s;
+  }
+  function updateTag() {
+    const vals = [fmt(probe.u), fmt(probe.v), fmt(Math.hypot(probe.u, probe.v), false), fmt(probe.div), fmt(probe.curl),
+      Math.abs(probe.div) < 1e-9 ? 'area kept' : probe.div > 0 ? 'spreading' : 'converging',
+      Math.abs(probe.curl) < 1e-9 ? 'no spin' : probe.curl > 0 ? 'spins ↺' : 'spins ↻'];
+    const key = vals.join('|');
+    if (key === lastTag) return;
+    lastTag = key;
+    [tU.textContent, tV.textContent, tM.textContent, tD.textContent, tC.textContent, tDg.textContent, tCg.textContent] = vals;
+    tagW = tag.offsetWidth; tagH = tag.offsetHeight;
+  }
+  function placeTag() {
+    const x = cx + probe.x * sc, y = cy - probe.y * sc;
+    const left = clamp(x - tagW / 2, 8, Math.max(8, W - tagW - 8));
+    let top = y - RING_PX - 18 - tagH;
+    if (top < 8) top = y + RING_PX + 18;
+    tag.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+
+  // ---------- Evolve: point-vortex dynamics (each vortex moves with the flow of everything else) ----------
+  function evolveStep(dt) {
+    const vs = S.els.filter(e => !e.src && !e.held);
+    if (!vs.length) return;
+    const h = dt / 2;
+    for (let s = 0; s < 2; s++) {
+      for (const e of vs) { vel(e.x, e.y, e); e.kx = VX; e.ky = VY; e.x0 = e.x; e.y0 = e.y; }
+      for (const e of vs) { e.x += e.kx * h / 2; e.y += e.ky * h / 2; }
+      for (const e of vs) { vel(e.x, e.y, e); e.kx = VX; e.ky = VY; }
+      for (const e of vs) { e.x = e.x0 + e.kx * h; e.y = e.y0 + e.ky * h; }
+    }
+    const m = 0.2, w = xR - xL + 2 * m, hgt = yT - yB + 2 * m;
+    for (const e of vs) {
+      if (e.x > xR + m) e.x -= w; else if (e.x < xL - m) e.x += w;
+      if (e.y > yT + m) e.y -= hgt; else if (e.y < yB - m) e.y += hgt;
+    }
+    dirty = true;
+  }
+
+  // ---------- Layout ----------
+  const header = document.querySelector('.top');
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    W = Math.max(1, r.width); H = Math.max(1, r.height);
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    for (const c of [cv, statCv]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const top = Math.min(header.offsetHeight * 0.7, H * 0.25);   // centre the field below the caption
+    cx = W / 2; cy = top + (H - top) / 2; sc = Math.min(W, H - top) / 2;
+    xR = cx / sc; xL = -xR; yT = cy / sc; yB = -(H - cy) / sc;
+    probe.x = clamp(probe.x, xL, xR); probe.y = clamp(probe.y, yB, yT);
+    initParticles(); resetRing();
+    dirty = true; lastTag = '';
+  }
+
+  // ---------- Interaction ----------
+  const ptrs = new Map();
+  function local(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  const kindName = e => e.src ? (e.s > 0 ? 'source' : 'sink') : (e.s > 0 ? '↺ vortex' : '↻ vortex');
+
+  function moveProbe(sx, sy, jump) {
+    const nx = (clamp(sx, 0, W) - cx) / sc, ny = (cy - clamp(sy, 0, H)) / sc;
+    probe.drift += Math.hypot(nx - probe.x, ny - probe.y) * sc;
+    probe.x = nx; probe.y = ny;
+    if (jump || probe.drift > 4) { resetRing(); probe.drift = 0; }
+  }
+  function dragState() {
+    const dragging = [...ptrs.values()].some(p => p.el);
+    app.classList.toggle('dragging', dragging);
+    trash.classList.toggle('hot', dragging && [...ptrs.values()].some(p => p.out));
+  }
+  function edited() { S.scene = 'custom'; dirty = true; syncUI(); }
+
+  stage.addEventListener('pointerdown', e => {
+    if (e.button > 0 || e.target.closest('button')) return;
+    const [sx, sy] = local(e);
+    const touch = e.pointerType === 'touch';
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    const el = hit(sx, sy, e.pointerType === 'mouse' ? 5 : 14);
+    if (el) {
+      el.held = true;
+      ptrs.set(e.pointerId, { el, created: false, sx, sy, t: performance.now(), moved: 0, out: false,
+                              gx: cx + el.x * sc - sx, gy: cy - el.y * sc - sy });
+    } else if (S.tool === 'probe') {
+      const lift = touch ? PROBE_LIFT : 0;
+      ptrs.set(e.pointerId, { lift });
+      moveProbe(sx, sy - lift, true);
+    } else {
+      if (S.els.length >= MAX_EL) { toast('16 markers is the limit. Drop one on the toolbar to remove it.'); return; }
+      const t = TOOLS[S.tool];
+      const nel = { src: t.src, s: t.s, x: (sx - cx) / sc, y: (cy - sy) / sc, held: true };
+      S.els.push(nel);
+      ptrs.set(e.pointerId, { el: nel, created: true, sx, sy, t: performance.now(), moved: 0, out: false, gx: 0, gy: 0 });
+      edited();
+    }
+    dragState(); dirty = true;
+  });
+
+  stage.addEventListener('pointermove', e => {
+    const p = ptrs.get(e.pointerId);
+    const [sx, sy] = local(e);
+    if (!p) {
+      if (e.pointerType === 'mouse') stage.style.cursor = hit(sx, sy, 5) ? 'grab' : 'crosshair';
+      return;
+    }
+    if (!p.el) { moveProbe(sx, sy - p.lift); return; }
+    p.moved = Math.max(p.moved, Math.hypot(sx - p.sx, sy - p.sy));
+    p.el.x = (sx + p.gx - cx) / sc; p.el.y = (cy - sy - p.gy) / sc;
+    p.out = sx < 0 || sy < 0 || sx > W || sy > H;
+    dragState(); dirty = true;
+  });
+
+  function release(e) {
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    ptrs.delete(e.pointerId);
+    if (p.el) {
+      p.el.held = false;
+      if (p.out) {
+        S.els.splice(S.els.indexOf(p.el), 1); edited(); toast('Removed');
+      } else if (!p.created && p.moved < 8 && performance.now() - p.t < 350) {
+        p.el.s = -p.el.s; edited(); toast(`Flipped to ${kindName(p.el)}`);
+      }
+    }
+    dragState(); dirty = true;
+  }
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+  stage.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+
+  let toastTimer = 0;
+  function toast(msg, ms = 2200) {
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), ms);
+  }
+
+  // ---------- Controls ----------
+  for (const b of toolBtns) b.addEventListener('click', () => { S.tool = b.dataset.tool; syncUI(); toast(TOOLS[S.tool].hint); });
+
+  $('shadeBtn').addEventListener('click', () => {
+    S.shade = SHADES[(SHADES.indexOf(S.shade) + 1) % SHADES.length]; dirty = true; syncUI();
+  });
+  $('evolveBtn').addEventListener('click', () => {
+    S.evolve = !S.evolve; syncUI();
+    if (S.evolve && !S.els.some(e => !e.src)) toast('Evolve moves vortices. Place one to see it drift.');
+  });
+  $('clearBtn').addEventListener('click', () => { S.els = []; edited(); toast('Markers cleared'); });
+
+  let lastFocus = null;
+  function openSheet() { lastFocus = document.activeElement; sheet.hidden = false; $('closeBtn').focus(); }
+  function closeSheet() { sheet.hidden = true; if (lastFocus) lastFocus.focus(); }
+  $('sceneBtn').addEventListener('click', openSheet);
+  $('guideBtn').addEventListener('click', openSheet);
+  $('closeBtn').addEventListener('click', closeSheet);
+  $('scrim').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+
+  const mk = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+
+  const sceneBtns = SCENES.map(s => {
+    const b = mk('button', 'scene', `<b>${s.name}</b><span>${s.cap}</span>`);
+    b.type = 'button'; b.dataset.scene = s.id;
+    b.addEventListener('click', () => { loadScene(s.id); closeSheet(); });
+    $('scenes').append(b); return b;
+  });
+  const baseBtns = Object.entries(BASES).map(([id, [label]]) => {
+    const b = mk('button', 'chip', label); b.type = 'button'; b.dataset.base = id;
+    b.addEventListener('click', () => { S.base = id; edited(); });
+    $('bases').append(b); return b;
+  });
+  const shadeBtns = SHADES.map(id => {
+    const b = mk('button', 'chip', SHADE_NAME[id]); b.type = 'button'; b.dataset.shade = id;
+    b.addEventListener('click', () => { S.shade = id; dirty = true; syncUI(); });
+    $('shades').append(b); return b;
+  });
+  $('arrowsBtn').addEventListener('click', () => { S.arrows = !S.arrows; dirty = true; syncUI(); });
+  $('partsBtn').addEventListener('click', () => { S.particles = !S.particles; syncUI(); });
+
+  // Marker key reuses the toolbar glyphs.
+  [['source', 'Source'], ['sink', 'Sink'], ['ccw', 'Vortex ↺'], ['cw', 'Vortex ↻']].forEach(([t, label]) => {
+    const d = mk('div');
+    d.append(document.querySelector(`.tool[data-tool="${t}"] svg`).cloneNode(true), document.createTextNode(label));
+    $('marks').append(d);
+  });
+
+  // Probe legend drawings.
+  const ringDots = Array.from({ length: 12 }, (_, k) => {
+    const a = k / 12 * TAU, ex = 17 * Math.cos(a), ey = 8.5 * Math.sin(a), c = Math.cos(-0.5), s = Math.sin(-0.5);
+    return `<circle cx="${(22 + ex * c - ey * s).toFixed(1)}" cy="${(22 + ex * s + ey * c).toFixed(1)}" r="1.9" class="fi-ink"/>`;
+  }).join('');
+  const legend = [
+    [`<circle cx="22" cy="22" r="14" fill="none" class="ln-mut" stroke-dasharray="2 3"/><path d="M22 12v20M12 22h20" class="ln-ink" stroke-width="2.4" stroke-linecap="round"/><circle cx="22" cy="22" r="3" class="fi-ink"/>`,
+     '<b>Paddle wheel.</b> Turns at half the curl. If it holds still, the curl there is zero, even where the flow curves.'],
+    [`<circle cx="22" cy="22" r="14" fill="none" class="ln-mut" stroke-dasharray="2 3"/>${ringDots}`,
+     '<b>Dot ring.</b> A small blob of fluid, seen as if you rode along with it. It turns with curl, stretches with strain, and grows or shrinks with divergence. It resets every few seconds.'],
+    [`<path d="M8 32 L31.5 17.3" class="ln-ink" stroke-width="2.4" stroke-linecap="round"/><path d="M37 13.5 L32.9 20.2 L29.2 14.2 Z" class="fi-ink"/>`,
+     '<b>Arrow.</b> The vector F at that point. The tag gives its components u and v, its length |F|, and ∇·F and ∇×F.'],
+  ];
+  for (const [svg, text] of legend) {
+    const it = mk('div', 'it', `<svg viewBox="0 0 44 44" aria-hidden="true">${svg}</svg><p>${text}</p>`);
+    $('legend').append(it);
+  }
+
+  function syncUI() {
+    for (const b of toolBtns) b.setAttribute('aria-checked', String(b.dataset.tool === S.tool));
+    const scn = SCENES.find(s => s.id === S.scene);
+    const name = scn ? scn.name : 'Custom';
+    $('sceneName').textContent = '· ' + name;
+    $('sceneLbl').textContent = name;
+    $('caption').textContent = scn ? scn.cap : CUSTOM_CAP;
+    $('shadeLbl').textContent = SHADE_NAME[S.shade];
+    $('evolveBtn').setAttribute('aria-pressed', String(S.evolve));
+    $('clearBtn').disabled = !S.els.length;
+    for (const b of sceneBtns) b.setAttribute('aria-current', String(b.dataset.scene === S.scene));
+    for (const b of baseBtns) b.setAttribute('aria-pressed', String(b.dataset.base === S.base));
+    for (const b of shadeBtns) b.setAttribute('aria-pressed', String(b.dataset.shade === S.shade));
+    $('baseNote').textContent = BASES[S.base][1];
+    $('arrowsBtn').setAttribute('aria-pressed', String(S.arrows));
+    $('partsBtn').setAttribute('aria-pressed', String(S.particles));
+  }
+
+  function loadScene(id) {
+    const scn = SCENES.find(s => s.id === id) || SCENES[0];
+    S.scene = scn.id; S.base = scn.base; S.shade = scn.shade; S.evolve = !!scn.evolve;
+    S.els = scn.els({ xL, xR, yB, yT }).map(([src, s, x, y]) => ({ src, s, x, y, held: false }));
+    ptrs.clear(); dragState();
+    probe.x = scn.probe[0]; probe.y = scn.probe[1]; probe.th = 0; resetRing();
+    respawnAll(); dirty = true; syncUI();
+  }
+
+  // ---------- Loop ----------
+  let last = performance.now(), lastText = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (S.evolve) evolveStep(dt);
+    if (dirty) { drawStatic(); dirty = false; }
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(statCv, 0, 0, W, H);
+    if (S.particles) { stepParticles(dt); drawParticles(); }
+    drawMarkers();
+    stepProbe(dt); drawProbe();
+    if (now - lastText > 90) { updateTag(); lastText = now; }
+    placeTag();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Boot ----------
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => ({
+    els: S.els.map(({ src, s, x, y }) => ({ src, s, x, y })), base: S.base, shade: S.shade, tool: S.tool,
+    evolve: S.evolve, arrows: S.arrows, particles: S.particles, scene: S.scene, probe: [probe.x, probe.y],
+  }));
+
+  function start(data) {
+    readTheme();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
+    new MutationObserver(readTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    resize();
+    new ResizeObserver(resize).observe(stage);
+    if (data && Array.isArray(data.els)) {
+      Object.assign(S, { base: data.base, shade: data.shade, tool: data.tool, evolve: data.evolve,
+                         arrows: data.arrows, particles: data.particles, scene: data.scene });
+      S.els = data.els.map(e => ({ ...e, held: false }));
+      [probe.x, probe.y] = data.probe; resetRing(); respawnAll(); syncUI();
+    } else {
+      loadScene('drain');
+      setTimeout(() => toast('Drag anywhere to measure. Pick a tool below to add markers.', 3400), 500);
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { lastTag = ''; resize(); });
+    requestAnimationFrame(t => { last = t; frame(t); });
+  }
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data ? hot.data : {});
+})();
+</script>
+</body>
+</html>

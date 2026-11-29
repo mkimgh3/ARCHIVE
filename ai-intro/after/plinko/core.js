@@ -365,7 +365,7 @@ class Phys {
       if (!b.alive || b.pin) continue;
       if (!b.landed) {
         const hit = this.landed(b);
-        if (hit) { b.landed = { lander: hit[0], k: hit[1], t: this.time }; hit[0].fn && hit[0].fn(b, hit[1]); if (this.onLand) this.onLand(b, hit[0], hit[1]); if (b.onLand) b.onLand(b, hit[0], hit[1]); }
+        if (hit) { b.landed = { lander: hit[0], k: hit[1], t: this.time }; hit[0].fn && hit[0].fn(b, hit[1]); if (!hit[0].ext) { if (this.onLand) this.onLand(b, hit[0], hit[1]); if (b.onLand) b.onLand(b, hit[0], hit[1]); } }
       }
       if (b.landed && !b.stay && b.y < b.landed.lander.y + b.r + 0.07) b.alive = false;   // rain vanishes on the floor
       if (b.y < this.killY || b.y < -900 || b.y > 900 || b.x < -900 || b.x > 900) b.alive = false;
@@ -555,6 +555,10 @@ class Board {
     let labels = o.slots ?? (AF.STORY && AF.STORY.SLOTS) ?? 16;
     if (typeof labels === 'number') labels = Array.from({ length: labels }, () => '');
     this.nb = labels.length; this.bw = this.W / this.nb;
+    // endless field: o.ext extra world units of flaps (and filler slots) past each side, fading into the dark at the far
+    // end. 0 = a plain board. The core slots keep their indices 0..nb-1; the filler slots live in this.extSlots.
+    this.ext = (o.ext ?? 0) * s;
+    this.extFill = o.extLabels || (AF.STORY && AF.STORY.FILLER) || [];
     this.topPad = (o.topPad ?? 1.8) * this.DY; this.gap = 2.4 * this.DY; this.slotH = (o.slotH ?? 1.9) * s;
     this.fieldH = (this.rows - 1) * this.DY;
     this.H = this.topPad + this.fieldH + this.gap + this.slotH;
@@ -563,7 +567,7 @@ class Board {
     if (o.below) this.y = o.below.bottom - (o.gap ?? 1.2) - this.H / 2;
     this._edges();
     this.hinged = o.hinged ?? true; this.tension = o.tension ?? 0.5;
-    this.title = o.title || ''; this.alpha = o.alpha ?? 1; this.labelAlpha = o.labels === false ? 0 : 1; this.frameAlpha = o.frame ?? 1;
+    this.title = o.title || ''; this.alpha = o.alpha ?? 1; this.extAlpha = o.extAlpha ?? 1; this.labelAlpha = o.labels === false ? 0 : 1; this.frameAlpha = o.frame ?? 1;
     this.visible = true; this.learn = null; this.memory = 0; this.nudge = 0; this.nudgeAll = false; this.onLand = null; this.onHit = null;
     this.landings = []; this.counts = new Array(this.nb).fill(0); this.glow = new Float32Array(this.nb); this.el = 0; this._tw = null;
     this.labels = labels.map((t) => ({ t: String(t), n: String(t), f: 1 }));
@@ -592,8 +596,10 @@ class Board {
         this.flaps.push({ c, lx, ly, u: lx / s, v: ly / s, row: i, col: j });
       }
     }
-    const L = this.left, R = this.right;
-    this.walls = [P.wall(L, this.bottom, L, this.top, wh), P.wall(R, this.bottom, R, this.top, wh)];
+    this.nCore = this.flaps.length;
+    if (this.ext > 0) this._buildExt();
+    const L = this.left, R = this.right, XL = L - this.ext, XR = R + this.ext;
+    this.walls = [P.wall(XL, this.bottom, XL, this.top, wh), P.wall(XR, this.bottom, XR, this.top, wh)];
     // the side walls are invisible over the field (drawn only round the slots); no half-pegs any more
     this.pegs = [];
     this.dividers = [];
@@ -602,8 +608,42 @@ class Board {
     for (let k = 0; k < this.nb; k++) this.floor.push(P.wall(L + k * this.bw, this.bottom, L + (k + 1) * this.bw, this.bottom, wh));
     this.lander = { x1: L, x2: R, y: this.bottom, top: this.slotTop, bw: this.bw, n: this.nb, on: true, open: new Uint8Array(this.nb), board: this, fn: (b, k) => this._land(b, k) };
     P.landers.push(this.lander);
+    // filler slots past each side (endless field): dividers, floor and a lander each side that only counts and glows
+    this.extSlots = []; this.extLanders = [];
+    if (this.ext > 0) {
+      const n = Math.ceil(this.ext / this.bw), fill = this.extFill;
+      for (const side of [-1, 1]) {
+        const x1 = side < 0 ? L - n * this.bw : R, ks = [];
+        for (let k = 0; k < n; k++) {
+          const x = x1 + k * this.bw, gi = side < 0 ? n - 1 - k : k;   // filler words run outward from the board
+          ks.push({ t: fill.length ? String(fill[(gi * 2 + (side < 0 ? 1 : 0)) % fill.length]) : '', x, cx: x + this.bw / 2, glow: 0, side, d: gi + 1 });
+          this.dividers.push(Object.assign(P.wall(side < 0 ? x : x + this.bw, this.bottom, side < 0 ? x : x + this.bw, this.slotTop, 0.012 * s), { ext: true }));
+          this.floor.push(Object.assign(P.wall(x, this.bottom, x + this.bw, this.bottom, wh), { ext: true }));
+        }
+        this.extSlots.push(...ks);
+        const lan = { x1, x2: x1 + n * this.bw, y: this.bottom, top: this.slotTop, bw: this.bw, n, on: true, open: new Uint8Array(n), board: this, ext: true, ks,
+          fn: (b, k) => { if (b.kind === 1 || b.big) ks[k].glow = 1.2; } };
+        this.extLanders.push(lan); P.landers.push(lan);
+      }
+    }
     this._cols = [...this.flaps.map((f) => f.c), ...this.walls, ...this.pegs, ...this.dividers, ...this.floor];
     this.phys.killY = Math.min(this.phys.killY === -1e9 ? Infinity : this.phys.killY, this.bottom - 3);
+  }
+  // flaps past each side for the endless field: the same lattice carried on outward, after the core flaps in this.flaps
+  _buildExt() {
+    const P = this.phys, s = this.scale, half = this.W / 2 + this.ext;
+    for (let i = 0; i < this.rows; i++) {
+      const row = this.flaps.filter((f) => f.row === i && f.col !== undefined && !f.ext);
+      if (!row.length) continue;
+      const ly = row[0].ly, lo = Math.min(...row.map((f) => f.lx)), hi = Math.max(...row.map((f) => f.lx));
+      for (const [start, step] of [[lo - this.DX, -1], [hi + this.DX, 1]]) {
+        for (let lx = start; Math.abs(lx) <= half - this.hl * 0.5; lx += step * this.DX) {
+          const c = P.fin(this.x + lx, this.y + ly, 0, { hinged: this.hinged, hl: this.hl, h: this.fh });
+          c.board = this; c.fi = this.flaps.length; c.ext = true;
+          this.flaps.push({ c, lx, ly, u: lx / s, v: ly / s, row: i, col: -1, ext: true, d: Math.abs(lx) - this.W / 2 });
+        }
+      }
+    }
   }
   // ---- geometry helpers ----
   binX(k) { return this.left + (k + 0.5) * this.bw; }
@@ -738,11 +778,20 @@ class Board {
   setOffset(x, y) {
     const dx = x - this.x, dy = y - this.y; this.x = x; this.y = y; this._edges();
     for (const c of this._cols) { c.x += dx; c.y += dy; }
-    this.lander.x1 += dx; this.lander.x2 += dx; this.lander.y += dy; this.lander.top += dy;
+    for (const l of [this.lander, ...this.extLanders]) { l.x1 += dx; l.x2 += dx; l.y += dy; l.top += dy; }
+    for (const e of this.extSlots) { e.x += dx; e.cx += dx; }
+    this.phys.dirty = true; return this;
+  }
+  // the endless field's outer flaps and filler slots: on (in the physics) or off; drawing fades with this.extAlpha
+  setExt(on) {
+    for (const f of this.flaps) if (f.ext) f.c.on = !!on;
+    for (const fl of this.floor) if (fl.ext) fl.on = !!on;
+    for (const dv of this.dividers) if (dv.ext) dv.on = !!on;
+    for (const l of this.extLanders) l.on = !!on;
     this.phys.dirty = true; return this;
   }
   // take the board out of the physics (its colliders off, its slots dead)
-  remove() { for (const c of this._cols) c.on = false; this.lander.on = false; this.visible = false; this.phys.dirty = true; return this; }
+  remove() { for (const c of this._cols) c.on = false; this.lander.on = false; for (const l of this.extLanders) l.on = false; this.visible = false; this.phys.dirty = true; return this; }
   update(dt) {
     this.el += dt;
     const F = this.flaps, tw = this._tw;
@@ -764,6 +813,7 @@ class Board {
     if (!this.hinged) for (const f of F) { f.c.a = f.c.rest; f.c.w = 0; }
     for (const Lb of this.labels) if (Lb.f < 1) { Lb.f += dt * 2.4; if (Lb.f >= 0.5 && Lb.t !== Lb.n) Lb.t = Lb.n; if (Lb.f >= 1) Lb.f = 1; }
     for (let k = 0; k < this.nb; k++) if (this.glow[k] > 0) this.glow[k] = Math.max(0, this.glow[k] - dt * 0.5);
+    for (const e of this.extSlots) if (e.glow > 0) e.glow = Math.max(0, e.glow - dt * 0.5);
   }
 }
 AF.Board = Board;

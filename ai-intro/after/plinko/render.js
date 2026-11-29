@@ -149,6 +149,8 @@ void main(){
 const POST_DEFAULT = { amount: 1, bloom: 1, trail: 0.55, scan: 0.15, grain: 0.035, vignette: 1, fringe: 0.6, soft: 0.5, fade: 0, streak: 1 };
 AF.POST_DEFAULT = POST_DEFAULT;
 
+// how much of an endless field shows d world units past the board's side: full near it, gone at the far end
+function extFade(b, d) { const e = b.ext || 1, t = clamp((d - e * 0.35) / (e * 0.65)); return 1 - t * t * (3 - 2 * t); }
 class Renderer {
   constructor(o = {}) {
     this.W = 1; this.H = 1; this.dpr = 1; this.cw = 0; this.ch = 0;
@@ -410,6 +412,15 @@ class Renderer {
       for (let k = 1; k < b.nb; k++) { const x = this.X(b.left + k * b.bw); c.moveTo(x, this.Y(b.slotTop)); c.lineTo(x, this.Y(b.bottom)); }
       for (let k = 0; k < b.nb; k++) if (b.floor[k].on) { c.moveTo(this.X(b.left + k * b.bw), this.Y(b.bottom)); c.lineTo(this.X(b.left + (k + 1) * b.bw), this.Y(b.bottom)); }
       c.stroke();
+      // filler slots of an endless field, fading outward
+      if (b.extSlots && b.extSlots.length && b.extAlpha > 0.003) {
+        for (const e of b.extSlots) {
+          const fa = A * b.frameAlpha * b.extAlpha * extFade(b, e.d * b.bw); if (fa < 0.01) continue;
+          const x = e.side < 0 ? e.x : e.x + b.bw;
+          c.globalAlpha = fa; c.beginPath(); c.moveTo(this.X(x), this.Y(b.slotTop)); c.lineTo(this.X(x), this.Y(b.bottom));
+          c.moveTo(this.X(e.x), this.Y(b.bottom)); c.lineTo(this.X(e.x + b.bw), this.Y(b.bottom)); c.stroke();
+        }
+      }
       c.restore();
     }
     // lit slots: a glow rising from the floor
@@ -421,14 +432,26 @@ class Renderer {
       c.save(); c.fillStyle = gr; c.fillRect(x0 + 1, y1, x1 - x0 - 2, y0 - y1);
       c.strokeStyle = `rgba(255,236,200,${(0.9 * g * A).toFixed(3)})`; c.lineWidth = Math.max(1.5, 0.05 * b.scale * ppu); c.beginPath(); c.moveTo(x0 + 2, y0); c.lineTo(x1 - 2, y0); c.stroke(); c.restore();
     }
-    // flaps
-    this.flaps(b._drawItems || (b._drawItems = b.flaps.map((f) => f.c)), { alpha: A, lw: b.fh * 2 });
+    // flaps (an endless field's outer flaps fade into the dark, in bands)
+    if (!b._drawItems) {
+      b._drawItems = b.flaps.filter((f) => !f.ext).map((f) => f.c);
+      b._extBands = [];
+      if (b.ext > 0) for (let i = 0; i < 6; i++) b._extBands.push({ items: [], d: 0 });
+      for (const f of b.flaps) if (f.ext) { const i = Math.min(5, Math.floor((f.d / b.ext) * 6)); b._extBands[i].items.push(f.c); b._extBands[i].d = ((i + 0.5) / 6) * b.ext; }
+    }
+    this.flaps(b._drawItems, { alpha: A, lw: b.fh * 2 });
+    if (b._extBands && b.extAlpha > 0.003) for (const band of b._extBands) { const fa = extFade(b, band.d); if (fa > 0.01 && band.items.length) this.flaps(band.items, { alpha: A * b.extAlpha * fa, lw: b.fh * 2 }); }
     // labels: VT323, reading upward in each slot; split-flap while changing
     if (b.labelAlpha > 0.003) this.labels(b);
     if (b.title) this.text(b.title, b.x, b.top + 0.18 * b.scale, { font: 'mono', size: 0.5 * b.scale, align: 'center', color: COL.sub, alpha: A });
   }
   labels(b) {
     const ppu = this.view.ppu, maxL = b.slotH * 0.86 * ppu;
+    if (b.extSlots && b.extAlpha > 0.003) for (const e of b.extSlots) {
+      const fa = b.alpha * b.labelAlpha * b.extAlpha * extFade(b, e.d * b.bw); if (fa < 0.02 || !e.t) continue;
+      const size = Math.min(b.bw * 0.62 * ppu, maxL / Math.max(1, measure(e.t, 'mono', 400))), g = Math.min(1, e.glow);
+      this.screenText(e.t, this.X(e.cx), this.Y(b.bottom + b.slotH * 0.5), { font: 'mono', size, color: g > 0.05 ? mixHex(COL.sub, COL.text, g) : COL.sub, align: 'center', base: 'middle', rot: -Math.PI / 2, alpha: fa * 0.8, glow: g });
+    }
     for (let k = 0; k < b.nb; k++) {
       const L = b.labels[k]; let t = L.t;
       const f = clamp(L.f, 0, 1), changing = L.f < 1 && L.f >= 0;

@@ -112,5 +112,8 @@ const LINE = { dy: 2.3, size: 0.5, maxW: 9.6 };
 // the standard whole-board view (board + line above it), as a camera target for a board B:
 // { x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 }
 
-AF.STORY = { BOARD, LINE, PROMPT, SLOTS, GIBBERISH, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
+// filler vocabulary for the slots of the endless field past the board's sides (the vocabulary is bigger than the screen)
+const FILLER = ['open', 'stone', 'begin', 'north', 'quiet', 'above', 'line', 'every', 'small', 'after', 'frame', 'light', 'paper', 'again', 'tower', 'near', 'still', 'floor', 'other', 'wood', 'early', 'street', 'first', 'water', 'edge', 'think', 'city', 'between', 'draw', 'wall', 'long', 'new', 'steel', 'place', 'time', 'roof', 'old', 'model', 'door', 'three', 'shape', 'front', 'south', 'layer', 'core', 'most', 'window', 'level', 'never', 'stair', 'plan', 'through', 'corner', 'height', 'cloud', 'music', 'green', 'slow', 'bridge', 'salt'];
+
+AF.STORY = { BOARD, LINE, FILLER, PROMPT, SLOTS, GIBBERISH, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
 })();

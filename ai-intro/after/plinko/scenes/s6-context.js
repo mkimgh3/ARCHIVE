@@ -62,11 +62,12 @@ CTX.mix = mix;
 class Column {
   constructor(S, B, g) {
     this.S = S; this.B = B; this.lh = 1.42; this.gapK = 1.0; this.userK = 0.8;
-    this.turns = []; this.words = []; this.alpha = 1; this.rate = 7; this.height = 0; this.shownH = 0;
+    this.turns = []; this.words = []; this.alpha = 1; this.rate = 7; this.height = 0; this.shownH = 0; this.oy = 0; this.oyNow = 0;
     this.setGeom(g || CTX.geom(S, B));
     this.shownH = this.height;
   }
-  setGeom(g) { this.g = g; Object.assign(this, g); this.mdSize = g.mdSize ?? 0.38; this.layout(true); this.shownH = this.height; return this; }
+  // a new geometry (also on rotating the screen): every word is placed again, even in a frozen column
+  setGeom(g) { this.g = g; Object.assign(this, g); this.mdSize = g.mdSize ?? 0.38; this.layout(true, true); this.shownH = this.height; this.oyNow = this.oy; return this; }
   // who: 'user' | 'ai' | 'ctx' (the compact context: full width, outlined) | 'md' (a markdown file: VT323 lines in a
   // document frame; lines split on '\n'). o: { hidden, title (md) }
   addTurn(who, text, o = {}) {
@@ -96,8 +97,8 @@ class Column {
   sizeOf(w) { return w.mono ? this.mdSize : this.size; }
   // line breaks come from a turn's full text (so words never reflow as it streams in); only lines holding a visible
   // word take height. User turns are a left-aligned block set against the right edge, like a chat bubble.
-  layout(instant = false) {
-    if (this.frozen) return this;
+  layout(instant = false, force = false) {
+    if (this.frozen && !force) return this;
     const s = this.size;
     let y = 0, any = false;
     for (const t of this.turns) {
@@ -127,7 +128,7 @@ class Column {
       y += h;
     }
     this.height = y;
-    const top = this.anchor === 'top' ? this.ay : this.ay + y;
+    const top = (this.anchor === 'top' ? this.ay : this.ay + y) + this.oy;   // oy: the whole column shifted (s7's gather)
     this.top = top; this.bottom = top - y;
     for (const t of this.turns) if (t.box) { t.box.top = top - t.box.y + t.oy; t.box.bot = t.box.top - t.box.h; }
     for (const w of this.words) {
@@ -137,10 +138,13 @@ class Column {
     }
     return this;
   }
-  snap() { this.layout(true); for (const w of this.words) { w.x = w.tx; w.y = w.ty; w.fly = null; w.k = w.on ? 1 : 0; w.hl = 0; w.dim = w.dimT; w.keep = w.keepT; w.fade = w.fadeT; } this.shownH = this.height; return this; }
+  snap() { this.layout(true, true); for (const w of this.words) { w.x = w.tx; w.y = w.ty; w.fly = null; w.tw = null; w.k = w.on ? 1 : 0; w.hl = 0; w.dim = w.dimT; w.keep = w.keepT; w.fade = w.fadeT; } this.shownH = this.height; this.oyNow = this.oy; return this; }
   // world y of the column's top / bottom edge as drawn now (eased)
-  get topNow() { return this.anchor === 'top' ? this.ay : this.ay + this.shownH; }
-  get bottomNow() { return this.anchor === 'top' ? this.ay - this.shownH : this.ay; }
+  get topNow() { return (this.anchor === 'top' ? this.ay : this.ay + this.shownH) + this.oyNow; }
+  get bottomNow() { return (this.anchor === 'top' ? this.ay - this.shownH : this.ay) + this.oyNow; }
+  // move words to their places one after another (o: { stagger, dur }), each on its own eased path: fewer in flight at
+  // once than with the column's usual easing, so they don't pile up on each other on the way
+  glide(words, o = {}) { const st = o.stagger ?? 0.04, d = o.dur ?? 0.5; words.forEach((w, i) => { w.tw = { x0: w.x, y0: w.y, t: -i * st, dur: d }; }); return this; }
   reveal(w, o = {}) {
     if (w.on) return w;
     w.on = true; w.k = o.instant ? 1 : 0; w.placed = false;
@@ -159,13 +163,16 @@ class Column {
         if (f.t >= 0) { const e = ease.io(clamp(f.t / f.dur)); w.x = lerp(f.fx, w.tx, e) + Math.sin(e * Math.PI) * f.arc; w.y = lerp(f.fy, w.ty, e); w.fs = lerp(f.fs, 1, e); }
         if (f.t >= f.dur) { w.fly = null; w.x = w.tx; w.y = w.ty; w.fs = 1; w.hl = Math.max(w.hl, 0.9); }
       } else if (w.turn.rigid) { w.x = w.tx; w.y = w.ty; }
-      else if (w.wait > 0) w.wait -= dt;   // a staggered move: hold this word where it is a moment longer
-      else { w.x += (w.tx - w.x) * k; w.y += (w.ty - w.y) * k; }
+      else if (w.tw) {
+        const g = w.tw; g.t += dt;
+        if (g.t >= 0) { const e = ease.io(clamp(g.t / g.dur)); w.x = lerp(g.x0, w.tx, e); w.y = lerp(g.y0, w.ty, e); }
+        if (g.t >= g.dur) { w.tw = null; w.x = w.tx; w.y = w.ty; }
+      } else { w.x += (w.tx - w.x) * k; w.y += (w.ty - w.y) * k; }
       if (w.on && w.k < 1) w.k = Math.min(1, w.k + dt / 0.32);
       if (w.hl > 0) w.hl = Math.max(0, w.hl - dt * w.hlDecay);
       w.dim += (w.dimT - w.dim) * kd; w.keep += (w.keepT - w.keep) * kd; w.fade += (w.fadeT - w.fade) * Math.min(1, dt * 7);
     }
-    this.shownH += (this.height - this.shownH) * k;
+    this.shownH += (this.height - this.shownH) * k; this.oyNow += (this.oy - this.oyNow) * k;
   }
   wordAlpha(w) { if (!w.on) return 0; if (w.fly && w.fly.t < 0) return 0; return this.alpha * w.turn.alpha * (w.fly ? 1 : ease.out(w.k)) * w.fade * (1 - 0.62 * w.dim); }
   // current bounds of a turn's visible words (world): { x0, x1, y0 (lowest baseline), y1 (highest baseline), a }
@@ -217,7 +224,7 @@ class Column {
       c.save(); c.fillStyle = 'rgba(255,200,130,1)';
       for (const w of this.words) {
         if (w.keep < 0.02 || !w.on) continue;
-        c.globalAlpha = 0.17 * w.keep * this.alpha * w.fade;
+        c.globalAlpha = 0.17 * w.keep * this.alpha * w.fade * (w.tw && w.tw.t >= 0 ? 0.15 : 1);
         const X0 = R.X(w.x - s * 0.18), X1 = R.X(w.x + w.ww + s * 0.18), Y0 = R.Y(w.y + s * 0.86), Y1 = R.Y(w.y - s * 0.3);
         c.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
       }
@@ -240,7 +247,7 @@ class Column {
       const rise = w.fly ? 0 : (1 - ease.out(w.k)) * ws * 0.4;
       const sx = R.X(w.x), sy = R.Y(w.y - rise);
       c.globalAlpha = clamp(al); c.fillStyle = col; c.fillText(w.text, sx, sy);
-      const g = Math.max(w.hl * 0.9, w.keep * 0.8, w.glow);
+      const g = Math.max(w.hl * 0.9, w.keep * 0.8, w.glow) * (w.tw && w.tw.t >= 0 ? 0.25 : 1);
       if (g > 0.04) glows.push(w, sx, sy, px, al * g, col);
     }
     if (glows.length && R.gl) {
@@ -254,6 +261,7 @@ class Column {
   }
 }
 CTX.Column = Column;
+CTX.wallHeight = (S, B, g, turns = ST.TURNS) => { const c = new Column(S, B, g); for (const t of turns) c.addTurn(t.who, t.text); return c.height; };
 
 // ---------- kit state on S ----------
 CTX.init = (S) => {
@@ -303,12 +311,19 @@ CTX.cam = (S, B, col, o = {}) => {
 // under it; the field comes back up just before the board
 CTX.scrim = (S, R) => {
   const K = S.kit, col = K.col, B = K.B; if (!col || !B || col.p || K.scrimA < 0.01) return;
-  const c = R.ctx, x1 = R.X(col.x0 + col.w + 0.3), x2 = R.X(Math.min(B.left - 0.05, col.x0 + col.w + 1.35));
+  const c = R.ctx, ppu = R.ppu, A = 'rgba(0,0,0,0.94)', Z = 'rgba(0,0,0,0)', soft = 1.1 * ppu;
+  const x1 = R.X(col.x0 + col.w + 0.3), x2 = Math.min(R.X(B.left - 0.05), x1 + soft), sw = Math.max(1, x2 - x1);
+  const yb = R.Y((K.scrimY ?? CTX.scrimTarget(S)) - (K.scrimPad ?? 0.7)), y2 = yb + soft;
   c.save(); c.globalAlpha = K.scrimA;
-  c.fillStyle = 'rgba(0,0,0,0.94)'; c.fillRect(0, 0, Math.max(0, x1), R.H);
-  if (x2 > x1) { const g = c.createLinearGradient(x1, 0, x2, 0); g.addColorStop(0, 'rgba(0,0,0,0.94)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x1, 0, x2 - x1, R.H); }
+  c.fillStyle = A; c.fillRect(0, 0, x1, yb);
+  let g = c.createLinearGradient(x1, 0, x1 + sw, 0); g.addColorStop(0, A); g.addColorStop(1, Z); c.fillStyle = g; c.fillRect(x1, 0, sw, yb);
+  g = c.createLinearGradient(0, yb, 0, y2); g.addColorStop(0, A); g.addColorStop(1, Z); c.fillStyle = g; c.fillRect(0, yb, x1, soft);
+  g = c.createRadialGradient(x1, yb, 0, x1, yb, Math.min(sw, soft)); g.addColorStop(0, A); g.addColorStop(1, Z); c.fillStyle = g; c.fillRect(x1, yb, Math.min(sw, soft), soft);
   c.restore();
 };
+
+// where the scrim's lower edge wants to be (world y): under the column, or K.scrimTo (s7 holds it under the whole wall)
+CTX.scrimTarget = (S) => { const K = S.kit, col = K.col; return K.scrimTo ?? Math.min(col.bottom, col.bottomNow); };
 
 // ---------- words → balls ----------
 // a dot that travels from a word to the board's release line, then becomes a rain ball there
@@ -363,7 +378,7 @@ CTX.crumble = (S, w, o = {}) => {
 CTX.piles = (S, B, o = {}) => {
   const K = S.kit, r = o.r ?? B.rainR * 1.05;
   const per = Math.max(2, Math.floor((B.bw - 0.04) / (2 * r))), rowsIn = Math.max(1, Math.floor((B.slotH - 0.06) / (1.78 * r)));
-  const heapW = [per + 6, per + 4, per + 3, per + 2, per + 1, per, per - 1, per - 2].filter((w) => w > 0);
+  const heapW = [per + 8, per + 6, per + 5, per + 4, per + 3, per + 2, per + 1, per, per - 1, per - 2].filter((w) => w > 0);
   K.piles = { B, r, per, rowsIn, capIn: per * rowsIn, heap: new Set(o.heap || []), heapW, n: new Array(B.nb).fill(0), dots: [], old: [], oldA: 1, alpha: 1 };
   return K.piles;
 };
@@ -402,7 +417,7 @@ CTX.update = (S, dt) => {
   const K = S.kit; if (!K) return;
   const B = K.B, col = K.col;
   // window changed shape (portrait ↔ landscape): lay the column out again and re-frame
-  if (col && B && CTX.portrait(S) !== col.p) { col.setGeom(CTX.geom(S, B)); col.snap(); if (K.follow && K.camFn && !S.cam.tw) S.cam.set(K.camFn()); }
+  if (col && B && CTX.portrait(S) !== col.p) { col.setGeom(CTX.geom(S, B)); if (K.onGeom) K.onGeom(); col.snap(); if (K.follow && K.camFn && !S.cam.tw) S.cam.set(K.camFn()); }
   if (col) col.update(dt);
   // sweeps
   for (const sw of K.sweeps) {
@@ -489,8 +504,10 @@ CTX.update = (S, dt) => {
   }
   // piles: new dots settle into place
   if (K.piles) for (const d of K.piles.dots) if (d.t < 1) { d.t = Math.min(1, d.t + dt * 3); const e = ease.out(d.t); d.x = lerp(d.x, d.tx, e); d.y = lerp(d.y, d.ty, e); }
+  // the landscape scrim's lower edge follows the column, gently
+  if (col && !col.p) { const tg = CTX.scrimTarget(S); K.scrimY = K.scrimY === undefined ? tg : K.scrimY + (tg - K.scrimY) * Math.min(1, dt * 2.5); if (Math.abs(K.scrimY - tg) < 1e-4) K.scrimY = tg; }
   // token counter eases toward the column's size
-  if (col) { K.count = col.tokens(); K.countShown += (K.count - K.countShown) * Math.min(1, dt * 7); if (Math.abs(K.count - K.countShown) < 0.5) K.countShown = K.count; }
+  if (col) { K.count = K.countMono ? Math.min(K.countMono, col.tokens()) : col.tokens(); if (K.countMono) K.countMono = K.count; K.countShown += (K.count - K.countShown) * Math.min(1, dt * 7); if (Math.abs(K.count - K.countShown) < 0.5) K.countShown = K.count; }
   // camera follows the column's growth
   if (K.follow && K.camFn && !S.cam.tw) {
     const tg = K.camFn(), cam = S.cam, ks = 1 - Math.exp(-K.camRate * dt), sp = cam.spanOf(tg);

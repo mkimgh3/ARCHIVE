@@ -127,6 +127,11 @@ if (!AF.S45) AF.S45 = (() => {
   H.stiff = (B, t = 0.7) => { B.setTension(t); for (const f of B.flaps) f.c.C = 2 * Math.sqrt(f.c.K * f.c.I); return B; };
   // slots that catch a falling token dead: floors and dividers with little restitution (a token lands, at most a small bounce)
   H.softSlots = (B, e = 0.1) => { for (const c of [...B.floor, ...B.dividers, ...(B._s45div || [])]) c.e = e; return B; };
+  // a board out of the physics (its colliders and slots switched off) while it only moves on screen, and back in;
+  // H.slide moves such a board without re-indexing the physics every frame (its colliders are not in the grid)
+  H.offBoard = (B) => { for (const c of B._cols) c.on = false; B.lander.on = false; for (const l of B.extLanders || []) l.on = false; B.phys.dirty = true; B._s45off = true; return B; };
+  H.onBoard = (B) => { for (const c of B._cols) c.on = true; B.lander.on = true; B._s45off = false; B.phys.dirty = true; return B; };
+  H.slide = (B, x, y) => { const d = B.phys.dirty; B.setOffset(x, y); if (B._s45off) B.phys.dirty = d; return B; };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -173,16 +178,24 @@ if (!AF.S45) AF.S45 = (() => {
     if (B._s45div) H.edgeDividers(C);
     const map = new Map(); C._cols.forEach((c, i) => map.set(c, B._cols[i]));
     P.index();
-    W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)), rs: 1 };
+    W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)), rs: new Int32Array(1) };
     // the one body every run of this world uses (a fixed shape, reused: no allocation per step), its seeded random
     // stream (mulberry32, as U.rng, but reseeded in place) and scratch for recording a run
-    W.rng = () => { const a = (W.rs = (W.rs + 0x6D2B79F5) | 0); let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    W.b = { kind: 1, x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0, r: 0, rmax: 0, I: 0, shape: null, _p: null, sc: 0.8, sg: 0, tx: 0, sy: 99, leanMax: 0, st: 0, ax: undefined, ay: undefined, _ct: null, gm: 1, assist: null, bounce: undefined, hits: [], spins: [], rng: W.rng };
+    const RS = W.rs;   // the state in an Int32Array: no boxed number per draw
+    W.rng = () => { const a = (RS[0] = (RS[0] + 0x6D2B79F5) | 0); let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // (its contact lists are typed stores the engine pushes into: no boxed numbers; "not yet" for the unstick anchor
+    // is NaN, which the engine treats as it does undefined, so every field stays a number)
+    W.b = { kind: 1, x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0, r: 0, rmax: 0, I: 0, shape: null, _p: null, sc: 0.8, sg: 0, tx: 0, sy: 99, leanMax: 0, st: 0, ax: NaN, ay: NaN, _ct: null, gm: 1, assist: null, bounce: undefined, hits: store(), spins: store(), rng: W.rng };
     W.rec = new Float32Array(3 * 2048); W.eI = new Int32Array(256); W.eV = new Float64Array(256); W.eR = new Float64Array(256); W.eD = new Float64Array(256); W.eC = []; W.ne = 0;
     M.set(B, W);
     return W;
   };
   const setA = (c, a) => { c.a = a; c._a = a; c.co = Math.cos(a); c.si = Math.sin(a); };
+  // a list of (collider, number, number) the engine pushes into, kept in typed arrays
+  function store() {
+    return { n: 0, c: new Array(64), a: new Float64Array(64), b: new Float64Array(64),
+      push(c, a, b) { const i = this.n++; if (i >= this.a.length) { const A = new Float64Array(2 * i), Bb = new Float64Array(2 * i); A.set(this.a); Bb.set(this.b); this.a = A; this.b = Bb; } this.c[i] = c; this.a[i] = a; this.b[i] = b === undefined ? 0 : b; } };
+  }
   const syncRest = (W, B) => {
     for (const k of H.PHYS_KEYS) W.P[k] = B.phys[k];
     for (const c of W.act) c._ka = 0; W.act.length = 0;
@@ -214,9 +227,9 @@ if (!AF.S45) AF.S45 = (() => {
     }
     A.length = n;
     W.P._eLow = Math.max(W.P.eLow, 1.6 * W.P.G * h);
-    b.hits.length = 0; b.spins.length = 0;
+    const Hs = b.hits, Sp = b.spins; Hs.n = 0; Sp.n = 0;
     W.P.move(b, h, NOZ);
-    for (let i = 0; i < b.spins.length; i += 2) { const c = b.spins[i]; if (c.hinged) { c.w += b.spins[i + 1]; if (!c._ka) { c._ka = 1; A.push(c); } } }
+    for (let i = 0; i < Sp.n; i++) { const c = Sp.c[i]; if (c.hinged) { c.w += Sp.a[i]; if (!c._ka) { c._ka = 1; A.push(c); } } }
     W.steps++;
   }
   const grow = (a, n) => { if (a.length >= n) return a; const b = new a.constructor(Math.max(n, a.length * 2)); b.set(a); return b; };
@@ -226,13 +239,14 @@ if (!AF.S45) AF.S45 = (() => {
     let n = 0; W.ne = 0; W.eC.length = 0;
     for (let i = 1; i <= maxN; i++) {
       stepW(W, b, h);
-      for (let j = 0; j < b.hits.length; j += 3) if (W.side.has(b.hits[j]) && b.y > W.C.slotTop) return null;   // an invisible side
+      const Hs = b.hits, Sp = b.spins;
+      for (let j = 0; j < Hs.n; j++) if (W.side.has(Hs.c[j]) && b.y > W.C.slotTop) return null;   // an invisible side
       if (3 * n + 3 > W.rec.length) W.rec = grow(W.rec, 3 * n + 3);
       W.rec[3 * n] = b.x; W.rec[3 * n + 1] = b.y; W.rec[3 * n + 2] = b.th; n++;
-      const ne = W.ne + b.hits.length / 3 + b.spins.length / 2;
+      const ne = W.ne + Hs.n + Sp.n;
       if (ne > W.eI.length) { W.eI = grow(W.eI, ne); W.eV = grow(W.eV, ne); W.eR = grow(W.eR, ne); W.eD = grow(W.eD, ne); }
-      for (let j = 0; j < b.hits.length; j += 3) { const e = W.ne++; W.eI[e] = i; W.eC[e] = b.hits[j]; W.eV[e] = b.hits[j + 1]; W.eR[e] = b.hits[j + 2]; W.eD[e] = 0; }
-      for (let j = 0; j < b.spins.length; j += 2) { const e = W.ne++; W.eI[e] = i; W.eC[e] = b.spins[j]; W.eV[e] = 0; W.eR[e] = 0; W.eD[e] = b.spins[j + 1]; }
+      for (let j = 0; j < Hs.n; j++) { const e = W.ne++; W.eI[e] = i; W.eC[e] = Hs.c[j]; W.eV[e] = Hs.a[j]; W.eR[e] = Hs.b[j]; W.eD[e] = 0; }
+      for (let j = 0; j < Sp.n; j++) { const e = W.ne++; W.eI[e] = i; W.eC[e] = Sp.c[j]; W.eV[e] = 0; W.eR[e] = 0; W.eD[e] = Sp.a[j]; }
       const hit = W.P.landed(b), done = hit || b.y < y1;
       if (done) {
         const ne2 = W.ne;
@@ -255,7 +269,7 @@ if (!AF.S45) AF.S45 = (() => {
       for (let t = 0, n = fin ? KF : KC; t < n && budget > 0; t++) {
         budget--;
         restoreW(W, sn);
-        putState(b, s); W.rs = ((W.prand() * 4294967296) >>> 0) || 1;
+        putState(b, s); W.rs[0] = ((W.prand() * 4294967296) >>> 0) || 1;
         const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
         yield;
         if (!r) continue;
@@ -266,7 +280,7 @@ if (!AF.S45) AF.S45 = (() => {
       for (const c of cands.slice(0, 4)) { if (budget <= 0) break; const rest = yield* go(c.r.end, c.sn); if (rest) return [c.r, ...rest]; }
       return null;
     }
-    const s0 = { x: st.x, y: st.y, vx: st.vx || 0, vy: st.vy || 0, th: st.th || 0, w: st.w || 0, st: 0, ax: undefined, ay: undefined, _ct: null };
+    const s0 = { x: st.x, y: st.y, vx: st.vx || 0, vy: st.vy || 0, th: st.th || 0, w: st.w || 0, st: 0, ax: NaN, ay: NaN, _ct: null };
     const segs = yield* go(s0, []);
     if (!segs) return null;
     let n = 1; for (const g of segs) n += g.n;
@@ -296,11 +310,11 @@ if (!AF.S45) AF.S45 = (() => {
     return job;
   };
   // planner work for this step: private physics steps in proportion to the step's length (keeps pace at any frame
-  // rate); a modest share each frame, three times that while the plan at the head of the queue is due within 0.8 s
-  H.work = (S, base = 1500) => {
+  // rate); a modest share each frame, twice that while the plan at the head of the queue is due within a second
+  H.work = (S, base = 1250) => {
     const Q = S._s45j; if (!Q || !Q.length) return;
-    const due = Q[0].o.need !== undefined && S.t > Q[0].o.need - 0.8;
-    const budget = Math.round(base * (due ? 3 : 1) * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)));
+    const due = Q[0].o.need !== undefined && S.t > Q[0].o.need - 1;
+    const budget = Math.round(base * (due ? 2 : 1) * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)));
     let used = 0;
     while (Q.length && used < budget) {
       const j = Q[0], W = j.W;

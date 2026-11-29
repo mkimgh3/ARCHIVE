@@ -86,7 +86,7 @@ const VS = `#version 300 es
 out vec2 vUv;
 void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 const FS_DOWN = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uT; uniform vec2 uPx; uniform float uKnee;
 void main(){
@@ -97,7 +97,7 @@ void main(){
   o = vec4(c, 1.0);
 }`;
 const FS_BLUR = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uT; uniform vec2 uDir;
 void main(){
@@ -107,7 +107,7 @@ void main(){
   o = vec4(c, 1.0);
 }`;
 const FS_PERS = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uCur, uPrev; uniform float uDecay;
 void main(){ o = vec4(max(texture(uCur, vUv).rgb, texture(uPrev, vUv).rgb * uDecay), 1.0); }`;
@@ -156,10 +156,10 @@ class Renderer {
   constructor(o = {}) {
     this.W = 1; this.H = 1; this.dpr = 1; this.cw = 0; this.ch = 0;
     this.src = document.createElement('canvas');
-    this.ctx = this.src.getContext('2d');
+    this.ctx = this.src.getContext('2d', { alpha: false });   // always filled black: opaque avoids premultiply work
     this.post = { ...POST_DEFAULT };
     this.view = { x: 0, y: 0, span: 14, ppu: 1 };
-    this.camSpeed = 0; this.time = 0; this.maxPx = o.maxPx ?? 8.4e6; this.dprCap = o.dprCap ?? 2;
+    this.camSpeed = 0; this.time = 0; this.maxPx = o.maxPx ?? 3.6e6; this.dprCap = o.dprCap ?? 1.5; this.qScale = 1;   // qScale: lowered by the stage if frames run slow
     this.gl = null; this.canvas = this.src;
     if (!o.noGL) {
       const cv = document.createElement('canvas');
@@ -214,8 +214,10 @@ class Renderer {
   }
   resize(W, H) {
     W = Math.max(1, Math.round(W)); H = Math.max(1, Math.round(H));
-    let dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
-    if (W * H * dpr * dpr > this.maxPx) dpr = Math.max(Math.min(1, dpr), Math.sqrt(this.maxPx / (W * H)));   // never below 1 px per CSS px
+    // the same cap as the opening (1.5), a pixel budget (a 1080p projector or a laptop at 1.5 fits; only a 4K screen
+    // goes below 1 px per CSS px, where the CRT post hides it), and the stage's adaptive quality scale
+    let dpr = Math.min(window.devicePixelRatio || 1, this.dprCap) * this.qScale;
+    if (W * H * dpr * dpr > this.maxPx) dpr = Math.sqrt(this.maxPx / (W * H));
     const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
     this.W = W; this.H = H;
     if (cw === this.cw && ch === this.ch) return false;
@@ -382,14 +384,13 @@ class Renderer {
       const o4 = B.n * 4; B.xs[o4] = sx - co * ppu; B.xs[o4 + 1] = sy + si * ppu; B.xs[o4 + 2] = sx + co * ppu; B.xs[o4 + 3] = sy - si * ppu; B.n++;
     }
     const lw = Math.max(o.minPx ?? 1.3, (o.lw ?? hl0 * 0.42) * ppu);
-    c.save(); c.globalAlpha = o.alpha ?? 1; c.lineCap = 'round';
+    c.save(); c.globalAlpha = o.alpha ?? 1; c.lineCap = o.cap || 'round';
     const dots = o.dots ?? true, dlw = lw * 1.7;
     for (let pass = 0; pass < (dots && dlw > 2.4 ? 2 : 1); pass++) {
       c.lineWidth = pass ? dlw : lw;
       for (let i = 0; i < 2 * NBK; i++) {
         const B = bk[i]; if (!B.n) continue;
-        const hot = i >= NBK, a = ((hot ? i - NBK : i) - NB) / NB * 0.85;
-        c.strokeStyle = pass ? flapDotColor(a, hot) : flapColor(a, hot);
+        c.strokeStyle = bucketColor(i, pass, NB, NBK);
         c.beginPath();
         const xs = B.xs;
         if (pass) for (let k = 0; k < B.n; k++) { const mx = (xs[4 * k] + xs[4 * k + 2]) / 2, my = (xs[4 * k + 1] + xs[4 * k + 3]) / 2; c.moveTo(mx, my); c.lineTo(mx + 0.01, my); }
@@ -415,11 +416,22 @@ class Renderer {
       c.stroke();
       // filler slots of an endless field, fading outward
       if (b.extSlots && b.extSlots.length && b.extAlpha > 0.003) {
+        const v = this.view, bands = this._slotBands || (this._slotBands = Array.from({ length: 6 }, () => []));
+        for (const bd of bands) bd.length = 0;
         for (const e of b.extSlots) {
-          const fa = A * b.frameAlpha * b.extAlpha * extFade(b, e.d * b.bw); if (fa < 0.01) continue;
-          const x = e.side < 0 ? e.x : e.x + b.bw;
-          c.globalAlpha = fa; c.beginPath(); c.moveTo(this.X(x), this.Y(b.slotTop)); c.lineTo(this.X(x), this.Y(b.bottom));
-          c.moveTo(this.X(e.x), this.Y(b.bottom)); c.lineTo(this.X(e.x + b.bw), this.Y(b.bottom)); c.stroke();
+          if (e.x + b.bw < v.x0 || e.x > v.x1) continue;
+          const f = b.extAlpha * extFade(b, e.d * b.bw); if (f < 0.01) continue;
+          bands[Math.min(5, Math.floor(f * 6))].push(e);
+        }
+        for (let q = 0; q < 6; q++) {
+          const bd = bands[q]; if (!bd.length) continue;
+          c.globalAlpha = A * b.frameAlpha * (q + 0.5) / 6; c.beginPath();
+          for (const e of bd) {
+            const x = e.side < 0 ? e.x : e.x + b.bw;
+            c.moveTo(this.X(x), this.Y(b.slotTop)); c.lineTo(this.X(x), this.Y(b.bottom));
+            c.moveTo(this.X(e.x), this.Y(b.bottom)); c.lineTo(this.X(e.x + b.bw), this.Y(b.bottom));
+          }
+          c.stroke();
         }
       }
       c.restore();
@@ -441,14 +453,17 @@ class Renderer {
       for (const f of b.flaps) if (f.ext) { const i = Math.min(5, Math.floor((f.d / b.ext) * 6)); b._extBands[i].items.push(f.c); b._extBands[i].d = ((i + 0.5) / 6) * b.ext; }
     }
     this.flaps(b._drawItems, { alpha: A, lw: b.fh * 2 });
-    if (b._extBands && b.extAlpha > 0.003) for (const band of b._extBands) { const fa = extFade(b, band.d); if (fa > 0.01 && band.items.length) this.flaps(band.items, { alpha: A * b.extAlpha * fa, lw: b.fh * 2 }); }
+    // outer bands: plain strokes (butt caps, no pivot dots); they are faded and far, and they are most of the flaps
+    if (b._extBands && b.extAlpha > 0.003) for (const band of b._extBands) { const fa = extFade(b, band.d); if (fa > 0.01 && band.items.length) this.flaps(band.items, { alpha: A * b.extAlpha * fa, lw: b.fh * 2, dots: false, cap: 'butt' }); }
     // labels: VT323, reading upward in each slot; split-flap while changing
     if (b.labelAlpha > 0.003) this.labels(b);
     if (b.title) this.text(b.title, b.x, b.top + 0.18 * b.scale, { font: 'mono', size: 0.5 * b.scale, align: 'center', color: COL.sub, alpha: A });
   }
   labels(b) {
     const ppu = this.view.ppu, maxL = b.slotH * 0.86 * ppu;
+    const vw = this.view;
     if (b.extSlots && b.extAlpha > 0.003) for (const e of b.extSlots) {
+      if (e.cx < vw.x0 - b.bw || e.cx > vw.x1 + b.bw) continue;
       const fa = b.alpha * b.labelAlpha * b.extAlpha * extFade(b, e.d * b.bw); if (fa < 0.02 || !e.t) continue;
       const size = Math.min(b.bw * 0.62 * ppu, maxL / Math.max(1, measure(e.t, 'mono', 400))), g = Math.min(1, e.glow);
       this.screenText(e.t, this.X(e.cx), this.Y(b.bottom + b.slotH * 0.5), { font: 'mono', size, color: g > 0.05 ? mixHex(COL.sub, COL.text, g) : COL.sub, align: 'center', base: 'middle', rot: -Math.PI / 2, alpha: fa * 0.8, glow: g });
@@ -499,7 +514,7 @@ class Renderer {
     const c = this.ctx, ppu = this.view.ppu, N = STREAK_N, gen = this._streakGen || 0;
     const EMPTY = { n: 0 };
     const push = (b) => { const tr = b._tr; return tr && tr.gen === gen ? tr : EMPTY; };   // samples come from sampleStreaks()
-    const pt = (tr, k) => { const j = (tr.i - 1 - k + 2 * N) % N; return [this.X(tr.xs[2 * j]), this.Y(tr.xs[2 * j + 1])]; };
+    const P2 = [0, 0], pt = (tr, k) => { const j = (tr.i - 1 - k + 2 * N) % N; P2[0] = this.X(tr.xs[2 * j]); P2[1] = this.Y(tr.xs[2 * j + 1]); return P2; };
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
     // rain
     groups.forEach((g, col) => {
@@ -595,7 +610,13 @@ class Renderer {
     c.restore();
   }
 }
-// flap colours by bucket (cached strings)
+// flap colours by bucket index and pass (computed once)
+const bcache = [[], []];
+function bucketColor(i, pass, NB, NBK) {
+  let s = bcache[pass][i];
+  if (!s) { const hot = i >= NBK, a = ((hot ? i - NBK : i) - NB) / NB * 0.85; s = bcache[pass][i] = pass ? flapDotColor(a, hot) : flapColor(a, hot); }
+  return s;
+}
 const fcache = new Map();
 function flapColor(a, hot) {
   const k = (hot ? 'h' : 'n') + a.toFixed(3); let s = fcache.get(k);

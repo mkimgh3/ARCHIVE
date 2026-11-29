@@ -267,18 +267,27 @@ CTX.wallHeight = (S, B, g, turns = ST.TURNS) => { const c = new Column(S, B, g);
 CTX.init = (S) => {
   if (S.kit) return S.kit;
   S.kit = { fliers: [], sweeps: [], writers: [], dust: [], piles: null, ghosts: new Map(), ghostA: 1, ghost: false, nudge: 0, nudgeAll: false,
-    col: null, B: null, follow: false, camFn: null, camRate: 2.2, count: 0, countShown: 0, counterA: 0, counterCol: COL.sub, round: 0, onLand: [], mode: null, scrimA: 1 };
+    col: null, B: null, follow: false, camFn: null, camRate: 2.2, count: 0, countShown: 0, counterA: 0, counterCol: COL.sub, round: 0, onLand: [], mode: null, scrimA: 1, sag: 0.0015 };
   return S.kit;
 };
-// take over a board: the kit's landing and hit hooks, the standard spring
+// plastic flaps (s6–s8): stiff and critically damped (the engine's spring is w += (-K(a - rest) - C w) dt, so critical
+// is C = 2√K), so a hit makes no visible swing; what a hit does instead is a small lasting step (K.nudge, below)
+CTX.plastic = (B, t = 0.85, zeta = 1.05) => { B.setTension(t); for (const f of B.flaps) f.c.C = 2 * zeta * Math.sqrt(f.c.K); return B; };
+// take over a board: the kit's landing and hit hooks, plastic flaps
 CTX.adopt = (S, B) => {
   const K = CTX.init(S); K.B = B;
-  B.setHinged(true); B.setTension(0.5); B.nudge = 0; B.memory = 0;
+  B.setHinged(true); CTX.plastic(B); B.nudge = 0; B.memory = 0;
   B.onHit = (b, c, vn, rn) => {
-    if (!K.nudge || (b.kind === 0 && !K.nudgeAll) || vn < 0.35 || !rn || b._nc === c) return;
+    if (!rn) return;
+    // a ball or token sitting on a near-level flap presses that side down a hair, for good: the flap gives and the
+    // ball rolls on (plastic flaps never hold a ball still)
+    if (vn < 0.35) { if (K.sag && Math.abs(c.a) < 0.3) { const st = -Math.sign(rn) * K.sag; c.rest = clamp(c.rest + st, -AF.TILT, AF.TILT); c.a = clamp(c.a + st, -AF.TILT, AF.TILT); } return; }
+    if (!K.nudge || (b.kind === 0 && !K.nudgeAll) || b._nc === c) return;
     b._nc = c;
     if (K.ghost && !K.ghosts.has(c)) K.ghosts.set(c, c.rest);
-    c.rest = clamp(c.rest - Math.sign(rn) * K.nudge * clamp(vn / 2.2, 0.45, 1), -AF.TILT, AF.TILT);
+    // the lasting step: the flap's rest and its angle both move the way the hit pushed it, and stay there
+    const step = -Math.sign(rn) * K.nudge * clamp(vn / 2.2, 0.45, 1);
+    c.rest = clamp(c.rest + step, -AF.TILT, AF.TILT); c.a = clamp(c.a + step, -AF.TILT, AF.TILT);
   };
   B.onLand = (b, k) => CTX.landed(S, b, k);
   return B;
@@ -403,6 +412,14 @@ CTX.pileAdd = (S, k, b) => {
   P.dots.push({ k, x: b ? b.x : p.x, y: b ? b.y : p.y, tx: p.x, ty: p.y, color: (b && b.color) || COL.rain, t: b ? 0 : 1 });
   return true;
 };
+// a full pile takes one more ball onto its top row (the dot settles over one already there; the count stays)
+CTX.pileAbsorb = (S, k, b) => {
+  const P = S.kit.piles; if (!P || !b) return false;
+  const cap = CTX.pileCap(P, k); if (P.n[k] < cap) return CTX.pileAdd(S, k, b);
+  const top = P.heap.has(k) ? P.heapW[P.heapW.length - 1] : P.per, p = CTX.pilePos(P, k, cap - 1 - Math.floor(S.rng() * top));
+  P.dots.push({ k, x: b.x, y: b.y, tx: p.x, ty: p.y, color: b.color || COL.rain, t: 0 });
+  return true;
+};
 // the piles go cold (a new chat): they stay as dim grey remnants (fade them with P.oldA); new dots start from the floor
 CTX.pileCool = (S, color = '#5a6270') => {
   const P = S.kit.piles; if (!P) return;
@@ -475,6 +492,7 @@ CTX.update = (S, dt) => {
       const sd = b.x < P.B.binX(k) ? -1 : 1;
       let ok = CTX.pileAdd(S, k, b);
       for (const kk of [k + sd, k - sd]) if (!ok && kk >= 0 && kk < P.B.nb) ok = CTX.pileAdd(S, kk, b);
+      if (!ok) ok = CTX.pileAbsorb(S, k, b);   // a full mound takes it onto its top (no ball ever just vanishes)
       if (ok) b.alive = false; else b.fadeOut = true;
     }
   }
@@ -599,7 +617,7 @@ CTX.mainBoard = (S) => S.boards.filter((b) => b.visible !== false).reduce((a, b)
 
 // ===================== s6 =====================
 // the close-up: a patch of the trained field (board-local), framed at least CU.w × CU.h
-const CU = { x: -1.55, y: 1.2, w: 3.3, h: 3.3 };
+const CU = { x: -1.55, y: 1.2, w: 2.5, h: 2.5 };
 // rounds: user turn u is typed, then everything so far falls and model turn u + 1 is written. Times are absolute.
 const ROUNDS = [
   { type: 16.6, typeDur: 1.35, sweep: 18.2, sweepDur: 1.6, deadline: 23.2, fly: true, speed: 4.2 },
@@ -642,15 +660,16 @@ AF.scene({
     const cu = { x: B.x + CU.x, y: B.y + CU.y, w: CU.w, h: CU.h };
     S.at(1.0, () => S.cam.to(cu, 3.0, ease.io));
     S.at(1.4, () => S.anim(1.8, (k) => { S.phys.speed = lerp(4.2, 1.25, k); }));
-    S.at(3.4, () => { K.nudge = 0.085; K.ghost = true; });
+    S.at(3.4, () => { K.nudge = 0.11; K.ghost = true; });
     const ids = ST.TURNS[0].text.split(' ').map((w) => 1000 + (U.hash(CTX.norm(w)) % 48000));
     const drop = (t, i, dx) => S.at(t, () => {
       // released in the gap between two rows just above the view, so it comes straight in
       const vTop = S.cam.y + S.cam.span / 2, r = clamp(Math.floor((B.fieldTop - (vTop + 0.45)) / B.DY), 0, B.rows - 2), y = B.fieldTop - (r + 0.5) * B.DY;
-      const tok = S.token({ id: ids[i % ids.length], x: cu.x + dx, y, th: S.rand(0, U.TAU), R: B.tokenR, vx: S.rand(-0.15, 0.15), vy: -0.6 });
+      const tok = S.token({ id: ids[i % ids.length], x: cu.x + dx, y, th: S.rand(0, U.TAU), R: B.tokenR, vx: i < 5 ? 0 : S.rand(-0.15, 0.15), vy: -0.6 });
       if (tok) { tok.tx = cu.x + dx * 0.4; tok.sg = 1.8; tok.sy = 99; tok.leanMax = 0.8; tok.cu = true; }
     });
-    [[4.0, -0.25], [5.4, 0.35], [6.7, -0.05], [7.9, 0.5], [9.0, -0.45]].forEach(([t, dx], i) => drop(t, i, dx));
+    // the singles come down the same lines twice or three times, so the same flaps take hit after hit and the steps add up
+    [[4.0, -0.22], [5.3, -0.22], [6.6, -0.22], [7.8, 0.42], [8.9, 0.42]].forEach(([t, dx], i) => drop(t, i, dx));
     for (let i = 0; i < 9; i++) drop(10.1 + i * 0.25, 5 + i, S.rand(-0.85, 0.85));
     // tokens that reach the slots fade away (the close-up's balls aren't part of the conversation's picture)
     K.onLand.push((b) => { if (b.cu) S.later(0.6, () => S.anim(0.6, (k) => { b.alpha = 1 - k; }, ease.lin, () => { b.alive = false; })); });
@@ -690,9 +709,9 @@ AF.scene({
     // and then jumps when the engine nudges it on
     if (S.t < 13.4) for (const b of S.phys.balls) {
       if (!b.cu || !b.alive || b._fading) continue;
-      const still = b._sx !== undefined && Math.hypot(b.x - b._sx, b.y - b._sy) < 0.002 ? (b._st = (b._st || 0) + dt) : (b._st = 0);
-      b._sx = b.x; b._sy = b.y;
-      if (b.y < S.cam.y - S.cam.span / 2 - 0.4 || still > 0.7) { b._fading = true; S.anim(0.45, (k) => { b.alpha = 1 - k; }, ease.lin, () => { b.alive = false; }); }
+      // "resting" = staying within a small circle (a token rocking on a flap counts too)
+      if (b._ax === undefined || Math.hypot(b.x - b._ax, b.y - b._ay) > 0.12) { b._ax = b.x; b._ay = b.y; b._at = S.t; }
+      if (b.y < S.cam.y - S.cam.span / 2 - 0.4 || S.t - b._at > 0.5) { b._fading = true; S.anim(0.45, (k) => { b.alpha = 1 - k; }, ease.lin, () => { b.alive = false; }); }
     }
   },
   draw(S, R) {

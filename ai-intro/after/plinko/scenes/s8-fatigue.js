@@ -64,8 +64,6 @@ AF.scene({
     // drift (B.train's finish) is only the backstop that makes sure it has fully arrived by the end of round five.
     S.at(T.train0, () => B.train(FUNNEL, { rate: 0.03, noise: 0.003, finish: T.train1 - T.train0 }));
     S.at(T.train1 + 0.2, () => { B.stopTraining(); B.setField(FUNNEL, 0.4); });
-    // the balls' streaks and the flaps' stiffness follow the rounds
-    S.at(T.train0, () => S.anim(T.train1 - T.train0, (k) => { B.setTension(lerp(0.5, 0.75, k)); }, ease.lin));
     // the funnel's two slots blaze, every other slot goes dark
     S.at(T.stuck0, () => S.anim(T.stuck1 - T.stuck0, (k) => { S.stuck = k; }, ease.io));
     // the funnel's pull: through the lower half of a converged board a stream narrows gently toward its two slots
@@ -130,7 +128,6 @@ AF.scene({
         // starting just right of the column
         delay: Float32Array.from(B.flaps, (f) => T.waveDur * (p ? (B.fieldTop - f.c.y) / B.fieldH : clamp((f.c.x - W0) / (W1 - W0)))),
         ghost: B.flaps.map((f) => ({ x: f.c.x, y: f.c.y, a: f.c.a, hl: f.c.hl, glow: 0 })) };
-      B.setTension(0.5);
       S.post.streak = 1.5; S.post.trail = 0.55;
       const tCool = T.waveDur * (p ? 0.97 : clamp((cx - W0) / (W1 - W0)));
       S.later(tCool, () => {
@@ -140,6 +137,8 @@ AF.scene({
       });
     });
 
+    // the fresh field exactly (resting balls may have pressed a flap or two a hair), then the hold
+    S.at(T.pilesOut - 1.6, () => B.setField(CTX.FRESH, 1.2));
     // the hold: once the spread has been seen, the little piles fade, leaving the fresh field and the file
     S.at(T.pilesOut, () => S.anim(1.4, (k) => { K.piles.alpha = 1 - k; }, ease.sine, () => { K.piles.dots.length = 0; K.piles.n.fill(0); K.piles.alpha = 1; }));
     // 4. the markdown's lines light up and fall, released all across the board; the fresh field scatters them

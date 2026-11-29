@@ -366,6 +366,10 @@ AF.frame = function frame(f = {}) {
   const def = AF.sceneById(f.active);
   if (!def) { if (!ST._warned) { console.warn('plinko: no scene', f.active); ST._warned = true; } if (ST.visible) { cv.style.display = 'none'; ST.visible = false; } return; }
   if (!ST.visible) { cv.style.display = 'block'; ST.visible = true; }
+  // adaptive quality: if frames keep arriving slower than ~38 fps for 2 s, draw at fewer pixels (never below 0.7×)
+  const hd = f.dt ?? 1 / 60;
+  ST.slowT = hd > 1 / 38 ? (ST.slowT || 0) + hd : Math.max(0, (ST.slowT || 0) - hd * 0.5);
+  if (ST.slowT > 2 && R.qScale > 0.71) { R.qScale = Math.max(0.7, R.qScale * 0.85); R.cw = 0; ST.slowT = 0; }
   if (R.resize(window.innerWidth, window.innerHeight) && ST.S) ST.S.cam.aspect = R.W / R.H;
   const t = Math.max(0, f.t ?? 0), dt = f.dt ?? 1 / 60;
   const s0 = performance.now();

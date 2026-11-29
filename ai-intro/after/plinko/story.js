@@ -101,5 +101,14 @@ const TRAIN = [
   'I think, therefore I am, wrote a philosopher who was tired of doubting everything.',
 ];
 
-AF.STORY = { PROMPT, SLOTS, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
+// the main board every story scene uses (keep scenes consistent): a coarser lattice than the engine default so tokens
+// are big enough to read on a phone
+const BOARD = { cols: 16, rows: 19, flapLen: 0.22, tokenK: 0.25 };
+// the sentence line above the board (prompt + answers), shared so it never jumps between scenes:
+// S.line({ x: 0, y: B.top + LINE.dy, size: LINE.size, maxW: LINE.maxW, align: 'left', valign: 'bottom' }) — grows upward
+const LINE = { dy: 2.3, size: 0.5, maxW: 9.6 };
+// the standard whole-board view (board + line above it), as a camera target for a board B:
+// { x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 }
+
+AF.STORY = { BOARD, LINE, PROMPT, SLOTS, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
 })();

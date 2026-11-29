@@ -52,7 +52,12 @@ class Line {
   add(w, o = {}) {
     const list = Array.isArray(w) ? w : [w];
     const first = this.words.length;
-    list.forEach((x, i) => { const wd = this._mk(x, o.style, { ...o, delay: (o.delay ?? 0) + i * (o.stagger ?? 0.08) }); if (o.from) wd.fly = { fx: o.from.x, fy: o.from.y, fs: o.fromSize ?? this.size * 0.75, t: -(wd.delay), dur: o.flyDur ?? 0.9 }; this.words.push(wd); });
+    list.forEach((x, i) => {
+      const wd = this._mk(x, o.style, { ...o, delay: (o.delay ?? 0) + i * (o.stagger ?? 0.08) });
+      if (o.hidden) { wd.a = 0; wd.alpha = 0; wd.k = 1; wd.delay = 0; }
+      else if (o.from) wd.fly = { fx: o.from.x, fy: o.from.y, fs: o.fromSize ?? this.size * 0.75, t: -(wd.delay), dur: o.flyDur ?? 0.9 };
+      this.words.push(wd);
+    });
     this.layout();
     return first;
   }
@@ -66,7 +71,12 @@ class Line {
   clear(from = 0) { this.words.length = Math.min(this.words.length, from); this.layout(); return this; }
   // set a word's current position/size now (x = left, y = baseline, size): e.g. from S.chat.tokens(); it then
   // moves to its place in the line over moveDur
-  place(i, box) { const w = this.words[i]; if (!w) return this; w.x = box.x; w.y = box.y; w.cs = box.size ?? w.cs; w.k = 1; w.placed = true; w.tw = { x0: w.x, y0: w.y, s0: w.cs, t: 0, dur: this.moveDur }; return this; }
+  // o.hold: stay there until settle()
+  place(i, box, o = {}) { const w = this.words[i]; if (!w) return this; w.x = box.x; w.y = box.y; w.cs = box.size ?? w.cs; w.k = 1; w.placed = !o.hold; w.tw = o.hold ? null : { x0: w.x, y0: w.y, s0: w.cs, t: 0, dur: this.moveDur }; return this; }
+  // move every word from where it is now to its place in the line (o: { dur, stagger (s per word), from (index) })
+  settle(o = {}) { const d = o.dur ?? this.moveDur, st = o.stagger ?? 0; this.words.forEach((w, i) => { if (i < (o.from ?? 0)) return; w.placed = false; w.tw = { x0: w.x, y0: w.y, s0: w.cs, t: -i * st, dur: d }; }); return this; }
+  // show a word added with { hidden: true } (it already holds its place), optionally flying in from a world point
+  reveal(i, o = {}) { const w = this.words[i]; if (!w) return this; w.a = 1; w.alpha = 1; w.k = 0; if (o.style) w.style = o.style; if (o.from) { w.fly = { fx: o.from.x, fy: o.from.y, fs: o.fromSize ?? this.size * 0.75, t: -(o.delay ?? 0), dur: o.flyDur ?? 0.9 }; } else w.delay = o.delay ?? 0; return this; }
   // jump every word to its target
   snap() { for (const w of this.words) { w.x = w.tx; w.y = w.ty; w.cs = this.size; w.tw = null; w.k = 1; w.fly = null; } return this; }
   // world position of word i: centre x, middle y, width, height (font size), baseline, left
@@ -167,10 +177,10 @@ function chatHelper(S) {
       if (!H._cv) { H._cv = document.createElement('canvas'); H._cv.width = C.LW; H._cv.height = C.LH; }
       const g = H._cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, C.LW, C.LH); return g;
     },
-    // chat canvas px → world
-    toWorld(px, py) { const r = H.rect(); return S.R.toWorld(r.x + (px * r.w) / C.LW, r.y + (py * r.h) / C.LH); },
+    // chat canvas px → world (for the scene's camera as it is now; valid inside enter())
+    toWorld(px, py) { const r = H.rect(); return S.toWorld(r.x + (px * r.w) / C.LW, r.y + (py * r.h) / C.LH); },
     // world size of a chat font px
-    size(px) { const r = H.rect(); return (px * r.h) / C.LH / S.R.ppu; },
+    size(px) { const r = H.rect(); return (px * r.h) / C.LH / (S.R.H / S.cam.span); },
     // the words of 'ask' | 'reply' | 'greet' as world boxes { text, x (left), y (baseline), w, size, cx, cy }
     words(part = 'ask') {
       const L = C.layout(), out = [];
@@ -212,6 +222,9 @@ function makeS(def, R, seed) {
   };
   S.cam.aspect = R.W / R.H;
   S.rand = (a = 0, b = 1) => a + (b - a) * S.rng();
+  // screen (CSS px) ↔ world for the scene's camera as it is now (R.toWorld uses the last drawn frame's camera)
+  S.toWorld = (sx, sy) => { const ppu = R.H / S.cam.span; return { x: S.cam.x + (sx - R.W / 2) / ppu, y: S.cam.y - (sy - R.H / 2) / ppu }; };
+  S.toScreen = (x, y) => { const ppu = R.H / S.cam.span; return { x: R.W / 2 + (x - S.cam.x) * ppu, y: R.H / 2 - (y - S.cam.y) * ppu }; };
   // timers: at(t) = absolute scene time; later(d) = d seconds from now. Return a handle with cancel().
   S.at = (t, fn) => {
     const l = { t, fn, seq: LATER_SEQ++, cancelled: false, cancel() { this.cancelled = true; } };

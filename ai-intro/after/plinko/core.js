@@ -115,11 +115,11 @@ AF.tokOff = tokOff;
 // vertex along the contact normal, so impulses have a lever arm (torque), plus surface friction and rolling resistance.
 const TILT = 1.15;
 // planner attempts for Board.plan: sg = lean strength, leanMax = cap per bounce, budget = stretch runs
-const PLAN_TRIES = [{ sg: 1, leanMax: 0.5, budget: 350 }, { sg: 1.6, leanMax: 0.9, budget: 500 }, { sg: 2.4, leanMax: 1.4, budget: 700 }];
+const PLAN_TRIES = [{ sg: 1, leanMax: 0.5, budget: 350 }, { sg: 1.6, leanMax: 0.9, budget: 500 }, { sg: 2.4, leanMax: 1.4, budget: 700 }, { sg: 3.4, leanMax: 2.2, budget: 900 }];
 class Phys {
   constructor(o = {}) {
     this.balls = []; this.cols = []; this.zones = []; this.landers = []; this.jobs = [];
-    this.g = new Map(); this.bg = new Map(); this.cs = o.cs ?? 0.75; this.dirty = true;
+    this.grid = null; this.cs = o.cs ?? 0.4; this.dirty = true; this._bh = new Int32Array(1024); this._bn = new Int32Array(256);
     this.time = 0; this.seq = 0; this.st = 0; this.steps = 0;
     this.onHit = null; this.onBall = null; this.onLand = null;
     this.bb = true; this.maxBalls = o.maxBalls ?? 1600;
@@ -140,28 +140,35 @@ class Phys {
     this._eLow = this.eLow;
   }
   clear() { this.balls.length = 0; this.cols.length = 0; this.zones.length = 0; this.landers.length = 0; this.jobs.length = 0; this.dirty = true; this.onHit = null; this.onBall = null; this.onLand = null; this.bb = true; this.reset(); }
-  peg(x, y, r = 0.13, e = 0.5) { const c = { t: 0, x, y, r, e, on: true, w: 0 }; this.cols.push(c); this.dirty = true; return c; }
+  peg(x, y, r = 0.13, e = 0.5) { const c = { t: 0, x, y, r, e, on: true, w: 0, ext: r }; this.cols.push(c); this.dirty = true; return c; }
   fin(x, y, a = 0, o = {}) {
     const hl = o.hl ?? 0.32, h = o.h ?? 0.03;
-    const c = { t: 1, x, y, a, w: 0, rest: a, hl, h, hinged: !!o.hinged, K: o.K ?? 30, C: o.C ?? 3, I: o.I ?? 0.15, e: o.e ?? 0.65, glow: 0, on: o.on ?? true, base: a };
+    const c = { t: 1, x, y, a, w: 0, rest: a, hl, h, hinged: !!o.hinged, K: o.K ?? 30, C: o.C ?? 3, I: o.I ?? 0.15, e: o.e ?? 0.65, glow: 0, on: o.on ?? true, base: a, co: Math.cos(a), si: Math.sin(a), _a: a, ext: hl + h };
     this.cols.push(c); this.dirty = true; return c;
   }
   wall(x1, y1, x2, y2, h = 0.03, e = 0.3) {
-    const c = { t: 2, x: (x1 + x2) / 2, y: (y1 + y2) / 2, a: Math.atan2(y2 - y1, x2 - x1), hl: Math.hypot(x2 - x1, y2 - y1) / 2, h, e, on: true, w: 0 };
+    const a = Math.atan2(y2 - y1, x2 - x1), hl = Math.hypot(x2 - x1, y2 - y1) / 2;
+    const c = { t: 2, x: (x1 + x2) / 2, y: (y1 + y2) / 2, a, hl, h, e, on: true, w: 0, co: Math.cos(a), si: Math.sin(a), _a: a, ext: hl + h };
     this.cols.push(c); this.dirty = true; return c;
   }
+  // a flat grid of cells (size cs); each collider is listed in every cell its bounding box touches
   index() {
-    this.g.clear(); const cs = this.cs;
+    const cs = this.cs;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const c of this.cols) { if (!c.on) continue; const r = c.t === 0 ? c.r : c.hl + c.h; c.ext = r; if (c.x - r < x0) x0 = c.x - r; if (c.x + r > x1) x1 = c.x + r; if (c.y - r < y0) y0 = c.y - r; if (c.y + r > y1) y1 = c.y + r; }
+    if (x0 > x1) { this.grid = null; this.dirty = false; return; }
+    const gx = Math.floor(x0 / cs), gy = Math.floor(y0 / cs), nx = Math.floor(x1 / cs) - gx + 1, ny = Math.floor(y1 / cs) - gy + 1;
+    const cells = new Array(nx * ny);
     for (const c of this.cols) {
       if (!c.on) continue;
-      const r = c.t === 0 ? c.r : c.hl + c.h;
-      const x0 = Math.floor((c.x - r) / cs), x1 = Math.floor((c.x + r) / cs), y0 = Math.floor((c.y - r) / cs), y1 = Math.floor((c.y + r) / cs);
-      for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
-        const k = (i + 5000) * 10000 + (j + 5000); let a = this.g.get(k); if (!a) this.g.set(k, (a = [])); a.push(c);
-      }
+      const r = c.ext, i0 = Math.floor((c.x - r) / cs) - gx, i1 = Math.floor((c.x + r) / cs) - gx, j0 = Math.floor((c.y - r) / cs) - gy, j1 = Math.floor((c.y + r) / cs) - gy;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * nx + i; (cells[k] || (cells[k] = [])).push(c); }
     }
+    this.grid = { cells, gx, gy, nx, ny };
     this.dirty = false;
   }
+  // refresh cached cos/sin of colliders whose angle changed (flaps set from outside, e.g. boards that aren't hinged)
+  angles() { for (const c of this.cols) if (c.t !== 0 && c.a !== c._a) { c._a = c.a; c.co = Math.cos(c.a); c.si = Math.sin(c.a); } }
   // a plain round ball (rain): { x, y, vx, vy, r, color, … }
   ball(o) {
     if (this.balls.length >= this.maxBalls) return null;
@@ -188,9 +195,11 @@ class Phys {
   // a round ball against a round peg or a capsule (flap or wall); returns the spin it gives a hinged flap
   contact(b, c, sg) {
     let qx, qy, m, rx = 0, ry = 0;
+    const ex = b.x - c.x, ey = b.y - c.y, er = c.ext + b.r;
+    if (ex * ex + ey * ey > er * er) return 0;
     if (c.t === 0) { qx = c.x; qy = c.y; m = b.r + c.r; }
     else {
-      const co = Math.cos(c.a), si = Math.sin(c.a), t = clamp((b.x - c.x) * co + (b.y - c.y) * si, -c.hl, c.hl);
+      const co = c.co, si = c.si, t = clamp(ex * co + ey * si, -c.hl, c.hl);
       qx = c.x + co * t; qy = c.y + si * t; m = b.r + c.h; rx = qx - c.x; ry = qy - c.y;
     }
     const dx = b.x - qx, dy = b.y - qy, d2 = dx * dx + dy * dy;
@@ -221,9 +230,11 @@ class Phys {
   // the contact point is the outline's support vertex along it (the deepest one), so the impulse has a lever arm.
   contactTok(b, c, sg) {
     let qx, qy, m, rx = 0, ry = 0;
+    const ex = b.x - c.x, ey = b.y - c.y, er = c.ext + b.rmax;
+    if (ex * ex + ey * ey > er * er) return 0;
     if (c.t === 0) { qx = c.x; qy = c.y; m = c.r; }
     else {
-      const co = Math.cos(c.a), si = Math.sin(c.a), t = clamp((b.x - c.x) * co + (b.y - c.y) * si, -c.hl, c.hl);
+      const co = c.co, si = c.si, t = clamp(ex * co + ey * si, -c.hl, c.hl);
       qx = c.x + co * t; qy = c.y + si * t; m = c.h; rx = qx - c.x; ry = qy - c.y;
     }
     const dx = b.x - qx, dy = b.y - qy, d2 = dx * dx + dy * dy, lim = b.rmax + m;
@@ -233,7 +244,7 @@ class Phys {
     for (let i = 0; i < N; i++) { const s = -(P[2 * i] * nx + P[2 * i + 1] * ny); if (s > best) { best = s; bi = i; } }
     const pen = best + m - d;
     if (pen <= 0) return 0;
-    b.x += nx * pen; b.y += ny * pen; b._ct = true;
+    b.x += nx * pen; b.y += ny * pen; b._ct = c;
     const ax = P[2 * bi], ay = P[2 * bi + 1];
     const fw = c.t === 1 ? c.w || 0 : 0;
     let ux = b.vx - b.w * ay + fw * ry, uy = b.vy + b.w * ax - fw * rx;
@@ -290,26 +301,39 @@ class Phys {
       for (let i = 0, n = S.N * 2; i < n; i += 2) { const x = V[i], y = V[i + 1]; P[i] = x * co - y * si; P[i + 1] = x * si + y * co; }
       b._ct = false;
     }
-    const cs = this.cs, ci = Math.floor(b.x / cs), cj = Math.floor(b.y / cs), s = ++this.st;
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-      const a = this.g.get((i + 5000) * 10000 + (j + 5000)); if (!a) continue;
-      for (const c of a) {
-        if (c._s === s) continue; c._s = s;
-        const dw = tok ? this.contactTok(b, c, sg) : this.contact(b, c, sg);
-        if (dw) { if (b.spins) b.spins.push(c, dw); else c.w += dw; }
+    const G = this.grid;
+    if (G) {
+      const cs = this.cs, rr = tok ? b.rmax : b.r, s = ++this.st;
+      let i0 = Math.floor((b.x - rr) / cs) - G.gx, i1 = Math.floor((b.x + rr) / cs) - G.gx, j0 = Math.floor((b.y - rr) / cs) - G.gy, j1 = Math.floor((b.y + rr) / cs) - G.gy;
+      if (i0 < 0) i0 = 0; if (j0 < 0) j0 = 0; if (i1 >= G.nx) i1 = G.nx - 1; if (j1 >= G.ny) j1 = G.ny - 1;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const a = G.cells[j * G.nx + i]; if (!a) continue;
+        for (let q = 0; q < a.length; q++) {
+          const c = a[q];
+          if (c._s === s) continue; c._s = s;
+          const dw = tok ? this.contactTok(b, c, sg) : this.contact(b, c, sg);
+          if (dw) { if (b.spins) b.spins.push(c, dw); else c.w += dw; }
+        }
       }
     }
     if (!this.unstick || this.G <= 0) return;
     if (tok) {
-      if (b._ct && b.vx * b.vx + b.vy * b.vy < 0.0025 && Math.abs(b.w) < 0.6) {
-        b.st += dt; if (b.st > this.tokUnstickT) { const sd = this.rnd(b) < 0.5 ? -1 : 1; b.vx += sd * 0.35; b.w -= sd * 0.35 / b.shape.R; b.st = 0; }
-      } else b.st = 0;
+      // stuck = touching something and hardly moved for a while (instant velocities jitter while resting)
+      if (b._ct && b.ax !== undefined && Math.abs(b.x - b.ax) < 0.03 && Math.abs(b.y - b.ay) < 0.03) {
+        b.st += dt;
+        if (b.st > this.tokUnstickT) {
+          // roll toward the nearer end of whatever it rests on (random on a peg or a long floor)
+          const c = b._ct, along = c.t === 1 ? (b.x - c.x) * c.co + (b.y - c.y) * c.si : 0;
+          const sd = along > 0.002 ? c.co >= 0 ? 1 : -1 : along < -0.002 ? c.co >= 0 ? -1 : 1 : this.rnd(b) < 0.5 ? -1 : 1;
+          b.vx += sd * 0.9; b.vy += 0.3; b.w -= (sd * 0.9) / b.shape.R; b.st = 0;
+        }
+      } else { b.st = 0; b.ax = b.x; b.ay = b.y; }
     } else if (b.vx * b.vx + b.vy * b.vy < 0.0025) { b.st += dt; if (b.st > this.unstickT) { b.vx += (this.rnd(b) < 0.5 ? -1 : 1) * 0.35; b.st = 0; } } else b.st = 0;
   }
   // has b just entered a slot (below the dividers' tops)? → [lander, slot]
   landed(b) {
     for (const l of this.landers) {
-      if (!l.on || b.x <= l.x1 || b.x >= l.x2 || b.y >= l.top - b.r || b.y < l.y - 1) continue;
+      if (!l.on || !(b.x > l.x1 && b.x < l.x2 && b.y < l.top - (b.r || 0) && b.y >= l.y - 1)) continue;
       const k = clamp(Math.floor((b.x - l.x1) / l.bw), 0, l.n - 1);
       if (l.open && l.open[k]) continue;
       return [l, k];
@@ -321,12 +345,15 @@ class Phys {
     this.time += dt;
     this._eLow = Math.max(this.eLow, 1.6 * this.G * dt);
     for (const c of this.cols) {
-      if (c.t !== 1 || !c.on) continue;
-      if (c.hinged) {
-        c.w += (-c.K * (c.a - c.rest) - c.C * c.w) * dt; c.a += c.w * dt;
-        if (c.a > TILT) { c.a = TILT; if (c.w > 0) c.w *= -0.3; } else if (c.a < -TILT) { c.a = -TILT; if (c.w < 0) c.w *= -0.3; }
+      if (c.t === 0 || !c.on) continue;
+      if (c.t === 1) {
+        if (c.hinged) {
+          c.w += (-c.K * (c.a - c.rest) - c.C * c.w) * dt; c.a += c.w * dt;
+          if (c.a > TILT) { c.a = TILT; if (c.w > 0) c.w *= -0.3; } else if (c.a < -TILT) { c.a = -TILT; if (c.w < 0) c.w *= -0.3; }
+        }
+        if (c.glow > 0) c.glow = Math.max(0, c.glow - dt * 1.2);
       }
-      if (c.glow > 0) c.glow = Math.max(0, c.glow - dt * 1.2);
+      if (c.a !== c._a) { c._a = c.a; c.co = Math.cos(c.a); c.si = Math.sin(c.a); }
     }
     const zs = this.zones;
     for (const b of this.balls) {
@@ -384,6 +411,7 @@ class Phys {
       for (let t = 0, n = fin ? KF : K; t < n && budget > 0; t++) {
         budget--;
         if (self.dirty) self.index();
+        if (t === 0) self.angles();
         const r = self.seg({ ...s, rng: rng((self.prand() * 4294967296) >>> 0) }, h, fin ? -1e9 : s.y - cut, maxN);
         yield;
         if (!r) continue;
@@ -421,23 +449,35 @@ class Phys {
     j.done = true; j.result = r.value; j.cb && j.cb(r.value);
   }
   collideBalls() {
-    const m = this.bg, cs = 0.4; m.clear();
-    for (const b of this.balls) { if (!b.alive) continue; const k = (Math.floor(b.x / cs) + 5000) * 10000 + Math.floor(b.y / cs) + 5000; let a = m.get(k); if (!a) m.set(k, (a = [])); a.push(b); }
-    for (const a of this.balls) {
-      if (!a.alive) continue;
-      const ci = Math.floor(a.x / cs), cj = Math.floor(a.y / cs);
-      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-        const arr = m.get((i + 5000) * 10000 + j + 5000); if (!arr) continue;
-        for (const b of arr) {
-          if (b.id <= a.id || (a.path && b.path) || a.pin || b.pin || a.ghost || b.ghost) continue;
-          const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r, d2 = dx * dx + dy * dy;
-          if (d2 >= rr * rr || d2 < 1e-12) continue;
-          const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, o = rr - d;
-          // a planned body is on rails: it shoulders others aside and is never knocked off its run
-          const wa = a.path ? 0 : b.path ? 1 : 0.5, wb = 1 - wa;
-          a.x -= nx * o * wa; a.y -= ny * o * wa; b.x += nx * o * wb; b.y += ny * o * wb;
-          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-          if (vn < 0) { const q = -1.56 * vn; a.vx -= q * wa * nx; a.vy -= q * wa * ny; b.vx += q * wb * nx; b.vy += q * wb * ny; if (this.onBall) this.onBall(a, b, -vn); }
+    const B = this.balls, n = B.length; if (n < 2) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, rm = 0;
+    for (let i = 0; i < n; i++) { const b = B[i]; if (!b.alive || b.pin) continue; if (b.x < x0) x0 = b.x; if (b.x > x1) x1 = b.x; if (b.y < y0) y0 = b.y; if (b.y > y1) y1 = b.y; if (b.r > rm) rm = b.r; }
+    if (x0 > x1) return;
+    let cs = Math.max(0.1, 2 * rm), nx = Math.floor((x1 - x0) / cs) + 1, ny = Math.floor((y1 - y0) / cs) + 1;
+    while (nx * ny > 250000) { cs *= 2; nx = Math.floor((x1 - x0) / cs) + 1; ny = Math.floor((y1 - y0) / cs) + 1; }
+    if (this._bh.length < nx * ny) this._bh = new Int32Array(nx * ny * 2);
+    if (this._bn.length < n) this._bn = new Int32Array(n * 2);
+    const head = this._bh, next = this._bn; head.fill(-1, 0, nx * ny);
+    for (let i = 0; i < n; i++) { const b = B[i]; if (!b.alive || b.pin) { next[i] = -1; continue; } const k = Math.floor((b.y - y0) / cs) * nx + Math.floor((b.x - x0) / cs); next[i] = head[k]; head[k] = i; }
+    for (let i = 0; i < n; i++) {
+      const a = B[i]; if (!a.alive || a.pin || a.ghost) continue;
+      const ci = Math.floor((a.x - x0) / cs), cj = Math.floor((a.y - y0) / cs);
+      for (let jj = cj - 1; jj <= cj + 1; jj++) {
+        if (jj < 0 || jj >= ny) continue;
+        for (let ii = ci - 1; ii <= ci + 1; ii++) {
+          if (ii < 0 || ii >= nx) continue;
+          for (let j = head[jj * nx + ii]; j >= 0; j = next[j]) {
+            if (j <= i) continue;
+            const b = B[j]; if (b.ghost || (a.path && b.path)) continue;
+            const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r, d2 = dx * dx + dy * dy;
+            if (d2 >= rr * rr || d2 < 1e-12) continue;
+            const d = Math.sqrt(d2), nx_ = dx / d, ny_ = dy / d, o = rr - d;
+            // a planned body is on rails: it shoulders others aside and is never knocked off its run
+            const wa = a.path ? 0 : b.path ? 1 : 0.5, wb = 1 - wa;
+            a.x -= nx_ * o * wa; a.y -= ny_ * o * wa; b.x += nx_ * o * wb; b.y += ny_ * o * wb;
+            const vn = (b.vx - a.vx) * nx_ + (b.vy - a.vy) * ny_;
+            if (vn < 0) { const q = -1.56 * vn; a.vx -= q * wa * nx_; a.vy -= q * wa * ny_; b.vx += q * wb * nx_; b.vy += q * wb * ny_; if (this.onBall) this.onBall(a, b, -vn); }
+          }
         }
       }
     }
@@ -511,7 +551,7 @@ class Board {
     this.W = (o.width ?? 10) * s;
     this.DX = this.W / this.cols; this.DY = this.DX * (o.rowGap ?? 0.92);
     this.hl = this.DX * (o.flapLen ?? 0.24); this.fh = this.DX * 0.05;
-    this.tokenR = this.DX * 0.17; this.rainR = this.DX * 0.11;
+    this.tokenR = this.DX * (o.tokenK ?? 0.17); this.rainR = this.DX * (o.rainK ?? 0.11);
     let labels = o.slots ?? (AF.STORY && AF.STORY.SLOTS) ?? 16;
     if (typeof labels === 'number') labels = Array.from({ length: labels }, () => '');
     this.nb = labels.length; this.bw = this.W / this.nb;
@@ -648,9 +688,7 @@ class Board {
   // toward the slot plus a gentle steer under the last row, so it still lands there.
   plan(src, k, o = {}) {
     const phys = this.phys, L = this.lander, tx = this.binX(k), self = this;
-    const st = { ...src, vx: src.vx || 0, vy: src.vy || 0, w: src.w || 0, th: src.th || 0, path: null, landed: null, pin: false, alive: true };
-    if (st.kind === 1 && !st.shape) Object.assign(st, { shape: tokenShape(tokVec(st.tok || 0), { R: st.R ?? 0.065, off: tokOff(st.tok || 0) }) });
-    if (st.kind === 1) { st.rmax = st.shape.rmax; st.I = st.shape.I; }
+    const st = this.state(src);
     const want = (h) => h[0] === L && h[1] === k;
     // each retry leans harder toward the slot (still plain physics, just a stronger bias per bounce)
     const TRIES = o.tries || PLAN_TRIES;
@@ -676,6 +714,19 @@ class Board {
     job.finish = () => { let n = 0; while (!job.ready && n++ < 12) phys.finish(job.pj); return job; };
     go();
     return job;
+  }
+  // a full physics state from a body or a plain description: tokens { kind: 1, tok (or id), x, y, th?, R? } or
+  // balls { x, y, r? } (velocities default to 0). Bodies are copied as they are.
+  state(src) {
+    const body = src.alive !== undefined;
+    const st = { tx: null, sg: 0, sy: 99, st: 0, ...src, vx: src.vx || 0, vy: src.vy || 0, w: src.w || 0, th: src.th || 0, path: null, landed: null, pin: false, alive: true, assist: null };
+    const tok = st.kind === 1 || (!body && (st.shape || st.tok !== undefined || st.id !== undefined));
+    if (tok) {
+      st.kind = 1; st.tok = st.tok ?? (body ? 0 : st.id ?? 0);
+      if (!st.shape) st.shape = tokenShape(st.vec || tokVec(st.tok), { R: st.R ?? this.tokenR, off: tokOff(st.tok) });
+      st.rmax = st.shape.rmax; st.I = st.shape.I; st.r = st.r ?? st.shape.R * 1.04; st.sc = st.sc ?? 0.8;
+    } else { st.kind = 0; st.r = st.r ?? this.rainR; }
+    return st;
   }
   // plan + release in one go. k null/undefined: just let it fall (no plan).
   drop(body, k, o = {}) {

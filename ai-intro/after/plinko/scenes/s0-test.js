@@ -41,7 +41,8 @@ AF.scene({
       S.landed = (S.landed || 0) + (b.want === k ? 1 : 0);
     };
     S.at(19.5, () => { B.setLabels(AF.STORY.AGENT.slots); S.rainE.rate = 160; });
-    S.at(21.5, () => S.cam.to({ x: B.binX(B.slotOf('word')), y: B.bottom + 1.5, h: 4.2 }, 2.4));
+    const kWord = B.slotOf('word');   // looked up now: the labels change at 19.5
+    S.at(21.5, () => S.cam.to({ x: B.binX(kWord), y: B.bottom + 1.5, h: 4.2 }, 2.4));
     S.at(26.5, () => { S.cam.to({ x: 0, y: 1.6, w: 11.2, h: 20.2 }, 2.6); S.rainE.rate = 40; });
   },
   draw(S, R) {
@@ -55,5 +56,49 @@ AF.scene({
     R.text('level flaps', 0, S.benchY - 0.42, { font: 'mono', size: 0.16, align: 'center', color: AF.COL.mute });
     R.screenText('ENGINE TEST  s0', R.W - 14, 26, { font: 'mono', size: 18, align: 'right', color: AF.COL.sub, alpha: 0.8 });
   },
+});
+})();
+
+// s0b: the hand-over, as a worked example for scene authors (dev only). The opening's last ChatGPT frame is drawn
+// exactly where the opening leaves it; the question's tokens become a sentence line in the chat's own look, the chat UI
+// dissolves, the line settles above a trained board, each token turns into a lumpy ball, and planned drops land them
+// on the answer's slots; each landed word flies back up and is written after the question.
+(() => {
+'use strict';
+const AF = window.AF, U = AF.util;
+AF.scene({
+  id: 's0b', title: 'Hand-over example', sec: 16, dev: true, order: -0.5,
+  enter(S) {
+    const B = (S.B = S.board({ field: AF.FIELD.trained, tension: 0.45 }));
+    B.labelAlpha = 0; B.alpha = 0;
+    // a camera whose view puts the board just below the middle; the chat sits on top of it in screen space
+    S.cam.set({ x: 0, y: B.top + 1.2, w: 10.8, h: 9 });
+    S.post.amount = 0;                         // first frame: the picture exactly as the opening leaves it
+    const boxes = S.chat.tokens(AF.STORY.PROMPT);
+    const L = (S.L = S.line({ x: 0, y: B.top + 2.3, size: 0.5, maxW: 9.6, align: 'left', moveDur: 1.6 }));
+    L.set(AF.STORY.PROMPT, 'normal', { instant: true });
+    boxes.forEach((b, i) => L.place(i, b, { hold: true }));   // each word starts on its pixels in the chat picture
+    L.fromChat = 1; S.chatA = 1;
+    S.at(0.8, () => {
+      L.settle({ stagger: 0.05 });
+      S.anim(1.2, (k) => { S.chatA = 1 - k; }, U.ease.sine);
+      S.anim(1.8, (k) => { L.fromChat = 1 - k; S.post.amount = k; }, U.ease.io);
+    });
+    S.at(2.0, () => { S.anim(1.2, (k) => { B.alpha = k; B.labelAlpha = k; }); S.cam.to({ x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 }, 2.4); });
+    // tokens: plan while each word turns into a ball, release when it arrives
+    const answer = AF.STORY.ANSWER;
+    AF.STORY.PROMPT.forEach((p, i) => S.at(3.6 + i * 0.45, () => {
+      const pos = L.pos(i), to = { x: U.clamp(pos.x, B.left + 0.4, B.right - 0.4), y: B.spawnY }, th = S.rand(0, U.TAU);
+      const job = B.plan({ kind: 1, tok: p.id, x: to.x, y: to.y, th, R: B.tokenR }, B.slotOf(answer[i]));
+      const tok = S.tokenFromWord(L, i, { R: B.tokenR, to, th, hideWord: false, done: (t) => job.release(t) });
+      tok.wn = i;
+    }));
+    // the answer's words hold their places (hidden) so they appear in sentence order whatever order the balls land in
+    const n0 = L.count; L.add(answer, { hidden: true, style: 'lit' });
+    S.got = [];
+    B.onLand = (b, k) => { if (b.kind !== 1 || b.wn === undefined) return; S.got[b.wn] = B.labels[k].t; L.text(n0 + b.wn, B.labels[k].t).reveal(n0 + b.wn, { from: { x: B.binX(k), y: B.bottom + 1 } }); };
+  },
+  // the chat goes under everything (the line draws the question's words on top of it, in the chat's own look)
+  under(S, R) { if (S.chatA > 0.003) S.chat.draw(R, { parts: { bg: S.chatA, greet: S.chatA, bubble: S.chatA, ask: 0, reply: S.chatA, box: S.chatA } }); },
 });
 })();

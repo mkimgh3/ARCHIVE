@@ -51,8 +51,9 @@ if (!AF.tokKit) AF.tokKit = (() => {
     const F = S._fol; if (!F) return;
     const c = S.cam, b = F.b; F.t += dt;
     const span = Math.max(F.h, F.w / c.aspect), k = ease.io(clamp(F.t / F.dur)), hw = (span * c.aspect) / 2;
-    // (o.x1, o.x2: keep the view inside these x edges, e.g. a board's walls, when it is narrower than them)
-    const tx = F.x2 - F.x1 > 2 * hw ? clamp(b.x + F.dx, F.x1 + hw, F.x2 - hw) : (F.x1 + F.x2) / 2;
+    // (o.x1, o.x2: keep the view inside these x edges, e.g. a board's walls, but the body well inside the view)
+    let tx = F.x2 - F.x1 > 2 * hw ? clamp(b.x + F.dx, F.x1 + hw, F.x2 - hw) : (F.x1 + F.x2) / 2;
+    tx = clamp(tx, b.x - 0.45 * hw, b.x + 0.45 * hw);
     F.fx = U.damp(F.fx, tx, F.lam, dt); F.fy = U.damp(F.fy, b.y + F.dy, F.lam, dt);
     c.x = lerp(F.from.x, F.fx, k); c.y = lerp(F.from.y, F.fy, k);
     c.span = F.from.span * Math.exp(Math.log(span / F.from.span) * k);
@@ -164,7 +165,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
     return job;
   };
   // planner work for this frame: a fixed number of private physics steps (deterministic, whatever the frame rate)
-  K.work = (S, budget = 5000) => {
+  K.work = (S, budget = 2500) => {
     const Q = S._kjobs; if (!Q || !Q.length) return;
     let used = 0;
     while (Q.length && used < budget) {
@@ -209,9 +210,9 @@ const T = {
   look: 15.15,       // push in on the first ball
   d1: 15.9,          // first drop (slow motion, followed)
   back: 18.8,        // pull back to the whole board, speed back up
-  d2: 19.2, dGap: 1.15,
+  d2: 19.2, dGap: 1.2,
 };
-const SEC = 31.5;
+const SEC = 32;
 
 // one token's id → vector → ball sequence, from its start t0, time scale f (1 = close-up)
 function seq(t0, f) {
@@ -289,6 +290,11 @@ AF.scene({
       return tok;
     });
 
+    // every fall is planned from the start, from the lineup (nothing touches the level flaps before the drops, so the
+    // plans hold); the work is spread over the first seconds
+    const LY = K.lineupY(B);
+    S.jobs = S.toks.map((tok, i) => K.plan(S, B, { kind: 1, tok: tok.tok, x: LX[i], y: LY, th: tok.th, R: B.tokenR }, B.slotOf(ST.GIBBERISH[i])));
+
     // 1. the chat dissolves; the question's words stay and take the warm glow
     S.at(T.fade, () => {
       S.anim(1.4, (k) => { S.post.amount = k; }, ease.io);
@@ -301,7 +307,7 @@ AF.scene({
     // 2. push in on the question; it splits into tokens; ids type on
     const C1 = { x: 0, y: yW - 1.1, w: 9.7, h: 4.6 };
     S.at(T.push, () => S.cam.to(C1, 1.7, ease.io));
-    S.at(T.gap, () => S.postTo({ trail: 0.12 }, 0.6));   // little afterglow while numbers fly and the camera pans
+    S.at(T.gap, () => S.postTo({ trail: 0 }, 0.6));   // no afterglow while numbers fly and the camera pans (it smears text)
     // 3. columns; close-up on the first token, then a pan along the row while the others form
     // (on a wide screen the close-up shows several columns: keep the row's ends near the screen's edges)
     const cuTop = yW + 0.6, cuBot = yBall - 0.95, cuH = cuTop - cuBot, cuHalfW = Math.max(cuH, 3.0 / S.cam.aspect) * S.cam.aspect / 2;
@@ -319,7 +325,6 @@ AF.scene({
       S.seq.push(seq(t0, fk));
     }
     // 4. pull back to the whole board; words back into the line; balls line up under it
-    const LY = K.lineupY(B);
     S.at(T.line, () => {
       S.cam.to(K.stdView(B), 2.8, ease.io);
       L.settle({ dur: 1.6, stagger: 0.035 });
@@ -328,8 +333,6 @@ AF.scene({
         const x0 = tok.x, y0 = tok.y;
         S.anim(1.9, (k) => { tok.x = lerp(x0, LX[i], k); tok.y = lerp(y0, LY, k) + Math.sin(k * Math.PI) * 0.25; tok.scale = lerp(SC, 1, k); }, ease.io);
       });
-      // plan every fall now, from the lineup (the flaps are level and still, so the plans hold)
-      S.jobs = S.toks.map((tok, i) => K.plan(S, B, { kind: 1, tok: tok.tok, x: LX[i], y: LY, th: tok.th, R: B.tokenR }, B.slotOf(ST.GIBBERISH[i])));
     });
     S.at(T.line + 0.5, () => S.anim(1.6, (k) => { B.alpha = k; }, ease.sine));
     S.at(T.line + 1.4, () => S.anim(1.2, (k) => { B.labelAlpha = k; }, ease.sine));

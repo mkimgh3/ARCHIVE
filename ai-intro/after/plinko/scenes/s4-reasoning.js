@@ -86,6 +86,20 @@ if (!AF.S45) AF.S45 = (() => {
   };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
+  // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
+  // a ball on the word's pixels, flies to o.to along an arc and bends into its lumpy shape; the word stays
+  H.wordToken = (S, L, i, o = {}) => {
+    const p = L.pos(i), w = L.words[i], d = H.toDrawn(L, { x: p.x, y: p.y }), R0 = o.R ?? 0.065, to = o.to, dur = o.dur ?? 0.9;
+    const sc0 = Math.max(1, (p.h * d.g * 0.42) / R0);
+    const tok = S.token({ id: o.id ?? w.id, R: R0, x: d.x, y: d.y, th: o.th ?? 0, pin: true, morph: 0, alpha: 0, scale: sc0, idAlpha: 0 });
+    if (!tok) return null;
+    S.anim(dur, (k) => {
+      const e = ease.io(k);
+      tok.x = lerp(d.x, to.x, e); tok.y = lerp(d.y, to.y, e) + Math.sin(e * Math.PI) * (o.arc ?? 0.4);
+      tok.alpha = clamp(k * 4); tok.scale = lerp(sc0, 1, ease.io(clamp(k * 1.3))); tok.morph = U.smooth((k - 0.35) / 0.65); tok.idAlpha = U.smooth((k - 0.6) / 0.4);
+    }, ease.lin, () => { Object.assign(tok, { x: to.x, y: to.y, scale: 1, morph: 1, idAlpha: 1 }); if (o.done) o.done(tok); });
+    return tok;
+  };
   return H;
 })();
 const H = AF.S45, { clamp, lerp, ease } = U;
@@ -189,6 +203,9 @@ AF.scene({
     };
     B2.onLand = onLand(B2); B3.onLand = onLand(B3);
 
+    // s3's tokens roll to the middle of their slots (if they are not there already): every fall below then starts from
+    // a known pose, whatever s3 left
+    S.at(0.15, () => toks.forEach((t) => { const k = t.landed ? t.landed.k : B1.binOf(t.x); t.landed = { lander: B1.lander, k, t: S.phys.time }; H.settleTo(S, t, B1, k, 0.8); }));
     S.at(T.draft1, () => toDraft(n0));
     S.at(T.zoom1, () => { reveal(B2, 1, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); });
     ST.PROMPT.forEach((_, i) => S.at(T.drop1 + i * STEP, () => drop(S.jobs1[i])));

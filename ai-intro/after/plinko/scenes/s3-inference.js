@@ -50,8 +50,9 @@ if (!AF.tokKit) AF.tokKit = (() => {
     const F = S._fol; if (!F) return;
     const c = S.cam, b = F.b; F.t += dt;
     const span = Math.max(F.h, F.w / c.aspect), k = ease.io(clamp(F.t / F.dur)), hw = (span * c.aspect) / 2;
-    // (o.x1, o.x2: keep the view inside these x edges, e.g. a board's walls, when it is narrower than them)
-    const tx = F.x2 - F.x1 > 2 * hw ? clamp(b.x + F.dx, F.x1 + hw, F.x2 - hw) : (F.x1 + F.x2) / 2;
+    // (o.x1, o.x2: keep the view inside these x edges, e.g. a board's walls, but the body well inside the view)
+    let tx = F.x2 - F.x1 > 2 * hw ? clamp(b.x + F.dx, F.x1 + hw, F.x2 - hw) : (F.x1 + F.x2) / 2;
+    tx = clamp(tx, b.x - 0.45 * hw, b.x + 0.45 * hw);
     F.fx = U.damp(F.fx, tx, F.lam, dt); F.fy = U.damp(F.fy, b.y + F.dy, F.lam, dt);
     c.x = lerp(F.from.x, F.fx, k); c.y = lerp(F.from.y, F.fy, k);
     c.span = F.from.span * Math.exp(Math.log(span / F.from.span) * k);
@@ -163,7 +164,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
     return job;
   };
   // planner work for this frame: a fixed number of private physics steps (deterministic, whatever the frame rate)
-  K.work = (S, budget = 5000) => {
+  K.work = (S, budget = 2500) => {
     const Q = S._kjobs; if (!Q || !Q.length) return;
     let used = 0;
     while (Q.length && used < budget) {

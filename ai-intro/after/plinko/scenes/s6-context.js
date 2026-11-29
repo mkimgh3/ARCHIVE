@@ -24,6 +24,15 @@ CTX.COPY = COPY;
 CTX.SLOTS = COPY.slots;
 // the conversation's slightly drifted field (s6's end, s7): the trained field plus a small, patchy turn
 CTX.DRIFT = AF.FIELD.add(AF.FIELD.trained, AF.FIELD.noise(606, { amp: 0.17, lmin: 1.3, lmax: 3.4 }));
+// s8's converged field: one broad funnel toward board-local x c (the line between 'brick' and 'base'). Left of it every
+// flap tilts one way (amber → red), right of it the other (cyan → blue), steepest far out, the endless field's outer
+// flaps included; never level, so nothing comes to rest on the way down
+CTX.funnel = (c = 0) => (u, v, f) => { const d = u - c, s = Math.abs(d) < 0.05 ? (f && f.row % 2 ? 1 : -1) : Math.sign(d); return s * (0.24 + 0.62 * U.smooth(Math.abs(d) / 1.8)); };
+CTX.FUNNEL = CTX.funnel(0);
+// fatigue creeps in early: by s6's end the conversation's field leans a little toward the funnel (barely visible), by
+// s7's end a little more; s8 then lets the balls comb it the rest of the way
+CTX.D6 = AF.FIELD.blend(CTX.DRIFT, CTX.FUNNEL, 0.1);
+CTX.D7 = AF.FIELD.blend(CTX.DRIFT, CTX.FUNNEL, 0.22);
 // the model's default pattern after s8's reset: the trained field's broad shape with a finer, both-colour texture
 CTX.FRESH = AF.FIELD.add(AF.FIELD.scale(AF.FIELD.trained, 0.42), AF.FIELD.noise(4242, { amp: 0.74, waves: 22, lmin: 1.1, lmax: 2.4 }));
 CTX.USER_RAIN = '#97a3bd';
@@ -445,7 +454,14 @@ CTX.update = (S, dt) => {
     if (!b.pile || !b.alive || b.fadeOut || b.y > P.B.slotTop + 1.3) continue;
     if (b.x < P.B.left || b.x > P.B.right) { if (b.landed) b.fadeOut = true; continue; }   // a stray in a filler slot
     const k = P.B.binOf(b.x);
-    if (b.y - b.r <= CTX.pileTop(P, k) + 0.03) { CTX.landed(S, b, k); if (!CTX.pileAdd(S, k, b)) b.fadeOut = true; else b.alive = false; }
+    if (b.y - b.r <= CTX.pileTop(P, k) + 0.03) {
+      CTX.landed(S, b, k);
+      // a full pile spills: the ball rolls off onto the next pile on its side (or the other), else it fades on top
+      const sd = b.x < P.B.binX(k) ? -1 : 1;
+      let ok = CTX.pileAdd(S, k, b);
+      for (const kk of [k + sd, k - sd]) if (!ok && kk >= 0 && kk < P.B.nb) ok = CTX.pileAdd(S, kk, b);
+      if (ok) b.alive = false; else b.fadeOut = true;
+    }
   }
   // writers
   for (const W of K.writers) {
@@ -576,7 +592,7 @@ const ROUNDS = [
   { type: 37.2, typeDur: 0.36, sweep: 37.7, sweepDur: 1.3, deadline: 40.7, fly: false, speed: 4.8 },
   { type: 40.9, typeDur: 0.3, sweep: 41.3, sweepDur: 1.3, deadline: 44.4, fly: false, speed: 4.8 },
 ];
-const SETTLE = 44.8;   // rain gone: the field eases onto CTX.DRIFT exactly, then the hold
+const SETTLE = 44.8;   // rain gone: the field eases onto CTX.D6 exactly, then the hold
 
 AF.scene({
   id: 's6', title: 'Context', sec: 48, order: 6,
@@ -636,7 +652,7 @@ AF.scene({
     S.at(16.4, () => { K.follow = true; K.ghosts.clear(); });
     S.at(16.2, () => S.anim(0.8, (k) => { K.counterA = k; }));
     // the field drifts with every hit from here on: small nudges, and a pull toward the conversation's field
-    S.at(15.8, () => { K.nudge = 0.012; K.nudgeAll = true; B.train(CTX.DRIFT, { rate: 0.022, noise: 0.004, finish: 44.6 - 15.8 }); });
+    S.at(15.8, () => { K.nudge = 0.012; K.nudgeAll = true; B.train(CTX.D6, { rate: 0.022, noise: 0.004, finish: 44.6 - 15.8 }); });
     ROUNDS.forEach((r, ri) => {
       const u = ri * 2, a = u + 1;
       S.at(r.type, () => { CTX.type(S, col.turns[u], r.typeDur); S.anim(0.6, (k) => { S.phys.speed = lerp(S.phys.speed, r.speed, k); }); });
@@ -649,7 +665,7 @@ AF.scene({
     });
     K.onLand.push((b, k) => { if (b.round) B.light(k, 0.55); });
     // 4. the rain thins; the field settles on the conversation's drifted field; hold on the wall of text
-    S.at(SETTLE, () => { K.nudge = 0; K.nudgeAll = false; B.stopTraining(); B.setField(CTX.DRIFT, 1.2, ease.io); });
+    S.at(SETTLE, () => { K.nudge = 0; K.nudgeAll = false; B.stopTraining(); B.setField(CTX.D6, 1.2, ease.io); });
   },
   update(S, t, dt) {
     CTX.update(S, dt);
@@ -672,7 +688,7 @@ AF.scene({
 AF.ends = AF.ends || {};
 AF.ends.s6 = (S) => {
   const K = CTX.init(S);
-  const B = (S.B = CTX.board(S, CTX.DRIFT));
+  const B = (S.B = CTX.board(S, CTX.D6));
   const col = (S.col = K.col = new Column(S, B));
   ST.TURNS.forEach((t) => col.addTurn(t.who, t.text));
   col.snap();

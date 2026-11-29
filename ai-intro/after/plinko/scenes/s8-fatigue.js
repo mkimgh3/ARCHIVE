@@ -1,6 +1,8 @@
-// s8 fatigue and reset: the conversation keeps going ("Any other ideas for the facade?") and every round the field,
-// once like smooth gaussian noise, combs itself into one broad funnel: the left half all one colour, the right half
-// the other, every flap tilted toward the middle. The balls stream down the same groove into the same two slots
+// s8 fatigue and reset: the conversation keeps going ("Any other ideas for the facade?"), five short rounds, and the
+// field, once like smooth gaussian noise, is combed by its own traffic: every ball nudges the flaps it hits a little
+// toward one broad funnel (the left half all one colour, the right half the other, every flap tilted toward the
+// middle), so the change starts where the balls run thickest and a groove deepens round by round: wide spread, a soft
+// lean, a groove, the funnel, stuck. The balls stream down the same groove into the same two slots
 // ('brick', 'base'), which overflow and blaze while every other slot goes dark; the answers repeat themselves, their
 // repeated words in the stream's colour. Then a new chat: the column collapses with a TV flicker, a markdown file drops
 // in, and a wave sweeps the board: behind it every flap snaps to the model's default pattern (finer, both colours mixed)
@@ -11,26 +13,36 @@
 const AF = window.AF, U = AF.util, ST = AF.STORY, COL = AF.COL, F = ST.FATIGUE;
 const { clamp, lerp, ease } = U;
 
-// rounds: the question is typed, everything falls, an answer is written (answers in order; the last one twice)
+// ===================== extra copy (not in story.js) =====================
+// fatigued answers between FATIGUE.answers[0] (s7), [1] and [2], so each of s8's five rounds repeats itself a little
+// more than the last
+const EXTRA = {
+  answers: [
+    'Perhaps a brick base with deep reveals, and a lighter skin above it.',
+    'Brick base with deep reveals. A brick base, a lighter skin, a brick base.',
+    'Brick base. Brick base. Brick base, brick base, brick base.',
+  ],
+};
+// rounds: the question is typed, everything falls, an answer is written. g: how faithfully that round's balls follow
+// the field (scatter, lean); the field itself is combed by the hits (B.train toward the funnel)
 const ROUNDS = [
-  { type: 0.7, typeDur: 0.65, sweep: 1.7, sweepDur: 1.7, deadline: 8.0, ans: 1, speed: 4.5 },
-  { type: 8.5, typeDur: 0.55, sweep: 9.4, sweepDur: 1.7, deadline: 15.4, ans: 2, speed: 4.7 },
-  { type: 15.8, typeDur: 0.5, sweep: 16.6, sweepDur: 1.8, deadline: 21.6, ans: 2, speed: 4.8 },
+  { type: 0.6, typeDur: 0.55, sweep: 1.4, sweepDur: 1.5, deadline: 6.0, ans: EXTRA.answers[0], g: 0.0, speed: 4.5 },
+  { type: 6.4, typeDur: 0.5, sweep: 7.2, sweepDur: 1.5, deadline: 11.7, ans: F.answers[1], g: 0.2, speed: 4.6 },
+  { type: 12.1, typeDur: 0.5, sweep: 12.9, sweepDur: 1.5, deadline: 17.4, ans: EXTRA.answers[1], g: 0.45, speed: 4.7 },
+  { type: 17.8, typeDur: 0.45, sweep: 18.6, sweepDur: 1.5, deadline: 23.1, ans: F.answers[2], g: 0.75, speed: 4.8 },
+  { type: 23.5, typeDur: 0.45, sweep: 24.3, sweepDur: 1.5, deadline: 28.8, ans: EXTRA.answers[2], g: 1.0, speed: 4.8 },
 ];
-const T = { conv0: 0.8, conv1: 14.2, stuck0: 8.6, stuck1: 17.2, reset: 24.3, md: 26.6, wave: 28.3, waveDur: 2.2, flapDur: 0.6, ghostDur: 1.6, mdFall: 31.4, mdLine: 0.9, pilesOut: 43.4 };
-const SEC = 46;
+const T = { train0: 1.2, train1: 27.9, stuck0: 13.5, stuck1: 26.5, reset: 31.0, md: 33.3, wave: 35.0, waveDur: 2.2, flapDur: 0.6, ghostDur: 1.6, mdFall: 38.1, mdLine: 0.9, pilesOut: 50.1 };
+const SEC = 52.7;
 const STREAM_WORDS = ['brick', 'base'];   // the two slots the funnel feeds (side by side at the centre in AF.CTX.SLOTS)
 const STREAM_COL = '#ffbe6e';
 const MD_RAIN = '#ead9bd';
-// words the fatigued answers keep repeating: in two or more of FATIGUE.answers, minus the little words
+// words the fatigued answers keep repeating: in two or more of them, minus the little words
 const STOP = new Set(['a', 'the', 'and', 'with', 'above']);
-const REPEAT = (() => { const n = new Map(); F.answers.forEach((a) => new Set(a.split(' ').map((w) => AF.CTX ? AF.CTX.norm(w) : w.toLowerCase())).forEach((w) => n.set(w, (n.get(w) || 0) + 1))); return new Set([...n].filter(([w, c]) => c >= 2 && !STOP.has(w)).map(([w]) => w)); })();
+const REPEAT = (() => { const n = new Map(); [...F.answers, ...EXTRA.answers].forEach((a) => new Set(a.split(' ').map((w) => AF.CTX ? AF.CTX.norm(w) : w.toLowerCase())).forEach((w) => n.set(w, (n.get(w) || 0) + 1))); return new Set([...n].filter(([w, c]) => c >= 2 && !STOP.has(w)).map(([w]) => w)); })();
 // the markdown's balls are released spread over the slots in this order
 const spreadOrder = (nb) => U.shuffle([...Array(nb).keys()], U.rng(808));
 const mdText = () => F.md.join('\n');
-// the converged field: one broad funnel toward local x c. Left of it every flap tilts one way (amber → red), right of
-// it the other (cyan → blue), steepest far out; never level, so nothing comes to rest on the way down
-const funnel = (c) => (u, v, f) => { const d = u - c, s = Math.abs(d) < 0.05 ? (f && f.row % 2 ? 1 : -1) : Math.sign(d); return s * (0.24 + 0.62 * U.smooth(Math.abs(d) / 1.8)); };
 // TV flicker: post fade keyframes over the reset (seconds after T.reset)
 const FLICK = [[0, 0], [0.3, 0], [0.36, 0.55], [0.4, 0.06], [0.46, 0.72], [0.52, 0.18], [0.6, 0.96], [0.72, 1], [0.9, 1], [1.25, 0]];
 function flick(t) { for (let i = 1; i < FLICK.length; i++) { const [t1, v1] = FLICK[i], [t0, v0] = FLICK[i - 1]; if (t <= t1) return lerp(v0, v1, clamp((t - t0) / (t1 - t0))); } return 0; }
@@ -44,18 +56,16 @@ AF.scene({
     K.follow = true;
     const streams = (S.streams = STREAM_WORDS.map((w) => B.slotOf(w)).filter((k) => k >= 0));
     const sx = streams.map((k) => B.binX(k)), cx = sx.reduce((a, x) => a + x, 0) / sx.length;
-    const FUNNEL = funnel((cx - B.x) / B.scale);
-    S.conv = 0; S.stuck = 0;
+    const FUNNEL = CTX.funnel((cx - B.x) / B.scale);
+    S.g = 0; S.stuck = 0;
 
-    // 1. convergence: the field combs from the conversation's patchy field into the funnel; the balls' streaks get
-    // longer and brighter, so their paths show the groove
-    const from = B.fieldValues(CTX.DRIFT), to = B.fieldValues(FUNNEL);
-    S.at(T.conv0, () => S.anim(T.conv1 - T.conv0, (k) => {
-      S.conv = k;
-      B.flaps.forEach((f, i) => { f.c.rest = f.c.base = lerp(from[i], to[i], k); });
-      B.setTension(lerp(0.5, 0.75, k));
-      S.post.streak = 1 + 1.7 * k; S.post.trail = 0.55 + 0.2 * k;
-    }, ease.sine));
+    // 1. convergence, driven by the balls: every hit moves its flap's rest a step toward the funnel (as training did in
+    // s2), so the field changes first where the traffic is thickest and the groove deepens round by round. A slow global
+    // drift (B.train's finish) is only the backstop that makes sure it has fully arrived by the end of round five.
+    S.at(T.train0, () => B.train(FUNNEL, { rate: 0.03, noise: 0.003, finish: T.train1 - T.train0 }));
+    S.at(T.train1 + 0.2, () => { B.stopTraining(); B.setField(FUNNEL, 0.4); });
+    // the balls' streaks and the flaps' stiffness follow the rounds
+    S.at(T.train0, () => S.anim(T.train1 - T.train0, (k) => { B.setTension(lerp(0.5, 0.75, k)); }, ease.lin));
     // the funnel's two slots blaze, every other slot goes dark
     S.at(T.stuck0, () => S.anim(T.stuck1 - T.stuck0, (k) => { S.stuck = k; }, ease.io));
     // the funnel's pull: through the lower half of a converged board a stream narrows gently toward its two slots
@@ -66,10 +76,14 @@ AF.scene({
     CTX.piles(S, B, { heap: streams });
     K.onLand.push((b, k) => { if (b.round) B.light(k, b.round === 9 ? 0.8 : 0.7); });
     // the repeated words: tinted wherever they appear in the column, more each round
-    const tint = (lvl) => { for (const w of col.words) if (REPEAT.has(CTX.norm(w.text))) { w.color = CTX.mix(w.who === 'user' ? COL.user : COL.textSoft, STREAM_COL, Math.min(1, 0.45 + 0.28 * lvl)); w.glow = 0.15 + 0.2 * lvl; } };
+    const tint = (ri) => { const lvl = ri / (ROUNDS.length - 1); for (const w of col.words) if (REPEAT.has(CTX.norm(w.text))) { w.color = CTX.mix(w.who === 'user' ? COL.user : COL.textSoft, STREAM_COL, 0.2 + 0.8 * lvl); w.glow = 0.05 + 0.45 * lvl; } };
     ROUNDS.forEach((r, ri) => {
-      const ask = col.addTurn('user', F.ask, { hidden: true }), ans = col.addTurn('ai', F.answers[r.ans], { hidden: true });
-      S.at(r.type, () => { CTX.type(S, ask, r.typeDur); S.anim(0.6, (k) => { S.phys.speed = lerp(S.phys.speed, r.speed, k); }); });
+      const ask = col.addTurn('user', F.ask, { hidden: true }), ans = col.addTurn('ai', r.ans, { hidden: true });
+      S.at(r.type, () => {
+        CTX.type(S, ask, r.typeDur);
+        const g0 = S.g, s0 = S.post.streak;
+        S.anim(0.6, (k) => { S.phys.speed = lerp(S.phys.speed, r.speed, k); S.g = lerp(g0, r.g, k); S.post.streak = lerp(s0, 1 + 1.7 * r.g, k); S.post.trail = 0.55 + 0.2 * S.g; });
+      });
       S.at(r.sweep, () => {
         tint(ri);
         const words = col.words.filter((w) => w.on && !w.gone && w.turn.i <= ask.i);
@@ -77,10 +91,10 @@ AF.scene({
         // as the field converges the balls follow it more faithfully (less scatter per bounce, a lean toward the slots)
         CTX.sweep(S, words, r.sweepDur, { round: ri + 1, onBall: (b) => {
           if (!b) return;
-          const g = U.smooth((S.conv - 0.25) / 0.6);
+          const g = r.g;
           b.pile = true; b.stay = true; b.tx = sx[b.x < cx ? 0 : sx.length - 1]; b.sg = 4.5 * g * g; b.sy = 99; b.leanMax = 0.4 + 1.4 * g; b.sc = Math.max(0.2, 1 - 0.85 * g); b.ghost = g > 0.15; b.funnel = 0.02 * g * g;
         } });
-        CTX.writer(S, ans, { round: ri + 1, total, deadline: r.deadline, rate: 20, onWord: (w) => { if (REPEAT.has(CTX.norm(w.text))) { w.color = STREAM_COL; w.glow = 0.35 + 0.2 * ri; } } });
+        CTX.writer(S, ans, { round: ri + 1, total, deadline: r.deadline, rate: 20, onWord: (w) => { if (REPEAT.has(CTX.norm(w.text))) { const lvl = ri / (ROUNDS.length - 1); w.color = CTX.mix(COL.textSoft, STREAM_COL, 0.35 + 0.65 * lvl); w.glow = 0.1 + 0.5 * lvl; } } });
       });
     });
 

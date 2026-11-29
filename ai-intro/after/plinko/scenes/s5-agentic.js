@@ -1,9 +1,11 @@
-// s5 agentic: the model calls tools mid-thought. From s4's end the lower boards fall away and the camera returns to
-// board 1; a new question is written ("what's the weather today?") and the slots flip to a new vocabulary. Two small
-// boards slide in at the sides (WEB SEARCH, WEATHER API), linked to the main board by glowing chutes. The question's
-// tokens drop; two of them are caught half way down by an arm, carried up to a side board, fall through it, come out
-// as new tokens ("4", " snowing") and are fed back into the lower half of the main board. The answer is written after
-// the question; the words that came from the tools in cyan.
+// s5 agentic: the model works as an agent, calling tools mid-thought. From s4's end the lower boards fall away and the
+// camera returns to board 1; a new question is written ("what's the weather today?") and the slots flip to a new
+// vocabulary. Two racks of small tool boards slide in at the sides, linked to the main board by glowing chutes: on the
+// left RESEARCH (itself a small agent with its own WEB SEARCH) above CALCULATOR, on the right CLOCK above WEATHER API.
+// The question's tokens drop; three of them are caught half way down by arms and sent out, two at once, each through
+// both tools of a rack (the upper tool's result falling straight into the lower one), and come back as new tokens
+// into the lower half of the main board while it keeps going. The answer is written after the question; the words
+// that came from the tools in cyan.
 (() => {
 'use strict';
 const AF = window.AF, U = AF.util, ST = AF.STORY;
@@ -121,6 +123,14 @@ if (!AF.S45) AF.S45 = (() => {
     B._cols.push(...B._s45div); P.dirty = true;
     return B;
   };
+  // ---- natural falls: no air-drag speed cap (a drop keeps accelerating), low restitution for tokens (at most a
+  // small bounce), and stiff flaps, critically damped, that a hit barely swings and that return without wobble.
+  // The planner's private copies take the same parameters (syncRest), so plans and replays obey the same physics.
+  H.PHYS_KEYS = ['G', 'drag', 'vdrag', 'qd', 'eLow', 'mu', 'scat', 'lean', 'leanMax', 'muT', 'roll', 'wdrag', 'tokBounce', 'unstick', 'unstickT', 'tokUnstickT'];
+  H.natural = (S) => { Object.assign(S.phys, { qd: 0, tokBounce: 0.45, muT: 0.35 }); return S; };
+  H.stiff = (B, t = 0.7) => { B.setTension(t); for (const f of B.flaps) f.c.C = 2 * Math.sqrt(f.c.K * f.c.I); return B; };
+  // slots that catch a falling token dead: floors and dividers with little restitution (a token lands, at most a small bounce)
+  H.softSlots = (B, e = 0.1) => { for (const c of [...B.floor, ...B.dividers, ...(B._s45div || [])]) c.e = e; return B; };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -170,11 +180,12 @@ if (!AF.S45) AF.S45 = (() => {
   };
   const setA = (c, a) => { c.a = a; c._a = a; c.co = Math.cos(a); c.si = Math.sin(a); };
   const syncRest = (W, B) => {
+    for (const k of H.PHYS_KEYS) W.P[k] = B.phys[k];
     for (const c of W.act) c._ka = 0; W.act.length = 0;
     B.flaps.forEach((f, i) => { const c = W.C.flaps[i].c; Object.assign(c, { rest: f.c.rest, base: f.c.rest, w: 0, hinged: f.c.hinged, K: f.c.K, C: f.c.C, I: f.c.I }); setA(c, f.c.rest); });
     // the endless field's outer flaps and filler slots as they are now (B.setExt may have taken them out)
     let ch = false;
-    B._cols.forEach((c, i) => { const d = W.C._cols[i]; if (d.on !== c.on) { d.on = c.on; ch = true; } });
+    B._cols.forEach((c, i) => { const d = W.C._cols[i]; d.e = c.e; if (d.on !== c.on) { d.on = c.on; ch = true; } });
     (B.extLanders || []).forEach((l, i) => { W.C.extLanders[i].on = l.on; });
     if (ch) W.P.index();
   };
@@ -263,12 +274,13 @@ if (!AF.S45) AF.S45 = (() => {
     let used = 0;
     while (Q.length && used < budget) {
       const j = Q[0], W = j.W;
-      if (!j.gen) { if (!j.tries) syncRest(W, j.B); j.gen = planGen(W, j.st, j.k, Object.assign({}, TRIES[j.tries++], j.o)); }
+      const TR = j.o.tries || TRIES;   // o.tries: a plan's own ladder of leans (e.g. a long sideways run)
+      if (!j.gen) { if (!j.tries) syncRest(W, j.B); j.gen = planGen(W, j.st, j.k, Object.assign({}, TR[j.tries++], j.o)); }
       const s0 = W.steps, r = j.gen.next(); used += W.steps - s0 + 1;
       if (!r.done) continue;
       j.gen = null;
       if (r.value) { j.path = r.value; j.ready = true; Q.shift(); if (j.body) launch(j); }
-      else if (j.tries >= TRIES.length) {   // all tries failed (rare): the engine's planner and its fallback steering
+      else if (j.tries >= TR.length) {   // all tries failed (rare): the engine's planner and its fallback steering
         Q.shift(); j.failed = true; j.ready = true; j.eng = j.B.plan(j.src, j.k);
         if (j.body) launch(j);
       }
@@ -280,31 +292,51 @@ if (!AF.S45) AF.S45 = (() => {
 })();
 const H = AF.S45, { clamp, lerp, ease, TAU } = U;
 
-// ===== copy and styles s5 adds (story.js has the words; this is only how tool words look) =====
+// ===== copy and styles s5 adds (story.js has the question, slots, answer and the WEB SEARCH / WEATHER API tools) =====
 const TOOL_COL = '#7fd8ff';                                   // tool-sourced words, tool tokens, chutes (green stays for corrections)
 AF.STYLE.tool = AF.STYLE.tool || { color: TOOL_COL, glow: 0.55 };
 const TOKEN_TINT = '#a9e6ff';
-
-// ===== layout =====
 const A = ST.AGENT;
-const SIDE_X = 7.9;                     // side boards' centres (±)
+const S5_COPY = {
+  // each rack: two tools, the upper one's result falls straight into the lower one. RESEARCH is itself a small agent:
+  // half way down it hands the token to its own tool (WEB SEARCH, from story.js)
+  rack: {
+    left: { tools: ['RESEARCH', 'CALCULATOR'], sub: A.tools[0].name },
+    right: { tools: ['CLOCK', A.tools[1].name] },
+  },
+  // the diverted tokens: prompt token, rack, what the upper tool makes of it, what the lower tool makes of that
+  trips: [
+    { tok: 5, side: 'left', mid: { t: '39°F', id: 3270 }, out: A.tools[0].gives[0] },               // weather → 39°F → 4
+    { tok: 6, side: 'right', mid: { t: '30 Nov', id: 1542 }, out: A.tools[1].gives[0] },            // today → 30 Nov → snowing
+    { tok: 3, side: 'left', mid: { t: '°C', id: 16126 }, out: { t: ' degrees', id: 12920 } },       // what's → °C → degrees
+  ],
+};
+
+// ===== layout and timing =====
+const RX = 7.7;                         // racks' centres (±)
 const FUNNEL = (u) => (u >= 0 ? 1 : -1) * (0.5 + 0.06 * Math.abs(u));   // every flap leans toward the middle
-const SIDE = { scale: 0.4, cols: 6, rows: 4, slots: 3, topPad: 1.2, slotH: 1.4, flapLen: 0.22, tokenK: 0.25, field: FUNNEL, labels: false, tension: 0.55 };
-// which prompt token lands on which answer word (tool tokens: their gives land on their own word)
-const LAND = { 0: 'degrees', 1: 'It', 2: 'is', 3: '.', 4: 'outside', 7: 'and' };
+const TOOL = { scale: 0.36, cols: 5, rows: 3, slots: 1, topPad: 0.6, slotH: 1.2, rowGap: 0.8, flapLen: 0.22, tokenK: 0.25, field: FUNNEL, labels: false };
+const TGAP = 0.75;                      // between a rack's two tools (the lower one's name sits there)
+// which prompt token lands on which answer word (measured over every pairing: all found quickly)
+const LAND = { 0: 'and', 1: 'is', 2: 'It', 4: '.', 7: 'outside' };
+const DECOY = { 5: 'cold', 6: 'open', 3: 'river' };   // where a diverted token would have gone (it is caught before)
 const SPAWN_X = [-3.1, -1.7, -0.5, 0.7, 1.9, -2.3, 2.3, 3.2];   // fixed (never from text widths: plans must not depend on fonts)
 const LAUNCH = 1.2;                     // speed (physics units) a new token leaves the chute into the main board
-const DROP_IN = 1.0;                    // speed it leaves the out chute into its tool
-const PULL_V = 3.2;                     // speed (world units/s) the arm hands the token to the out chute
-const ARM = 0.5;                        // the arm sets off this long before the token reaches it
-const T = { fade: 0.3, cam1: 0.5, clear: 1.3, flip: 2.0, ask: 2.6, tools: 4.4, drops: 7.2, gap: 0.62, tool1: 10.4, tool2: 17.4, last: 18.4 };
-const SEC = 31.5;
+const DROP_IN = 1.0;                    // speed it leaves the out chute into its rack
+const PULL_V = 3.2;                     // speed (world units/s) an arm hands a token to its chute
+const ARM = 0.5;                        // an arm sets off this long before the token reaches it
+const RETURN_TRIES = [{ sg: 1.2, leanMax: 0.8, budget: 400 }, { sg: 1.8, leanMax: 1.2, budget: 500 }, { sg: 2.6, leanMax: 1.8, budget: 700 }, { sg: 3.4, leanMax: 2.4, budget: 900 }];   // returns run far sideways in few rows
+const T = { fade: 0.3, cam1: 0.5, clear: 1.3, flip: 2.0, ask: 2.6, tools: 4.4 };
+const DROPS = [[0, 7.2], [1, 7.8], [2, 8.4], [5, 9.2], [4, 9.9], [6, 11.2], [7, 12.6], [3, 15.2]];
+// narrow screens: the first two trips run side by side in the wide view; the camera then follows this one up close
+const CLOSEUP = 3;
+const SEC = 30.5;
 // rows of the main board: caught at the middle row, fed back between rows 11 and 12 (the lower half)
 const rowY = (B, r) => B.fieldTop - r * B.DY;
+const slotK = (w) => A.slots.indexOf(w);
+const tripOf = (i) => S5_COPY.trips.find((q) => q.tok === i);
 
-// ---- the tool apparatus: a side board, its chutes (out: up from the main board's middle; back: down into its
-// lower half) and its name. Built the same way by the scene and by AF.ends.s5. ----
-// a chute's centre line: a polyline with rounded corners (Chaikin), walked by arc length
+// ---- chutes: a polyline with rounded corners (Chaikin), walked by arc length ----
 function mkPath(pts, iters = 4) {
   let P = pts.map((p) => [p.x, p.y]);
   for (let it = 0; it < iters; it++) {
@@ -321,54 +353,76 @@ function along(path, t) {
   const u = (sL - L[lo]) / Math.max(1e-9, L[hi] - L[lo]);
   return { x: lerp(P[lo][0], P[hi][0], u), y: lerp(P[lo][1], P[hi][1], u) };
 }
-function makeTool(S, B, tool, j, o = {}) {
-  const s = tool.side === 'left' ? -1 : 1, yC = rowY(B, 9.5), yR = rowY(B, 11.5);
-  const TB = S.board(Object.assign({}, SIDE, { x: s * SIDE_X, y: 0 }));
-  TB.setOffset(s * SIDE_X, yR + 0.85 + TB.H / 2);   // its floor 0.85 above the port it feeds
-  const wall = s * (B.W / 2) + B.x, gx = s * (B.W / 2 + (SIDE_X - 2 - B.W / 2) * 0.47), top = TB.top + 0.85;
-  // out: from the main board's edge at the middle row, up the gap between the boards, over, down into the tool's top
-  const out = mkPath([{ x: wall, y: yC }, { x: gx, y: yC }, { x: gx, y: top }, { x: s * SIDE_X, y: top }, { x: s * SIDE_X, y: TB.top + 0.15 }]);
-  // back: from the tool's floor down and in at the edge between rows 11 and 12
-  const backPts = [{ x: s * SIDE_X, y: TB.bottom - 0.02 }, { x: s * SIDE_X, y: yR + 0.3 }, { x: s * (SIDE_X - 1.9), y: yR + 0.04 }, { x: wall, y: yR }, { x: wall - s * 0.45, y: yR }];
+// ---- a rack: two tool boards, one above the other, beside the main board; chutes out (from the main board's middle
+// row, up the gap, into the upper tool's top) and back (from the lower tool's floor into the main board's lower half);
+// on the left, RESEARCH's own small tool box (a sub-agent). Built the same way by the scene and by AF.ends.s5. ----
+function makeRack(S, B, side, o = {}) {
+  const s = side === 'left' ? -1 : 1, yC = rowY(B, 9.5), yR = rowY(B, 11.5), cx = s * RX, cp = S5_COPY.rack[side];
+  const T1 = S.board(Object.assign({}, TOOL, { x: cx, y: 0 })); T1.setOffset(cx, yR + 0.85 + T1.H / 2);
+  const T0 = S.board(Object.assign({}, TOOL, { x: cx, y: 0 })); T0.setOffset(cx, T1.top + TGAP + T0.H / 2);
+  H.softSlots(H.stiff(T0)); H.softSlots(H.stiff(T1));
+  const wall = s * (B.W / 2) + B.x, gx = s * (B.W / 2 + (RX - T0.W / 2 - B.W / 2) * 0.5), top = T0.top + 0.85, inX = cx - s * 0.6;
+  const out = mkPath([{ x: wall, y: yC }, { x: gx, y: yC }, { x: gx, y: top }, { x: inX, y: top }, { x: inX, y: T0.top + 0.1 }]);
+  const backPts = [{ x: cx, y: T1.bottom - 0.02 }, { x: cx, y: yR + 0.3 }, { x: s * (RX - T1.W / 2 - 0.1), y: yR + 0.04 }, { x: wall, y: yR }, { x: wall - s * 0.45, y: yR }];
   const back = mkPath(backPts, 3);
-  return { tool, j, s, TB, yC, yR, wall, out, back, backPts, k: o.k ?? 1, a: o.a ?? 1, nameA: o.nameA ?? 1, glowOut: 0, glowBack: 0 };
+  const R = { side, s, T0, T1, tools: [T0, T1], names: cp.tools, yC, yR, wall, out, back, backPts, k: o.k ?? 1, a: o.a ?? 1, nameA: o.nameA ?? 1, glowOut: 0, glowBack: 0 };
+  if (cp.sub) {   // RESEARCH's own tool: a small box off its outer side, reached by a small arm at its first row
+    const y = T0.fieldTop - 0.5 * T0.DY, edge = s < 0 ? T0.left : T0.right;
+    R.sub = { name: cp.sub, edge, y, cx: edge + s * 0.8, size: 0.8, glow: 0, re: { x: edge - s * 1.05, y: T0.fieldTop - 1.5 * T0.DY } };
+  }
+  return R;
 }
 // a chute: two thin walls either side of its centre line and a faint glow between (k: how much of it is drawn)
-function tube(R, path, k, alpha, hot, rev) {
+function tube(R, path, k, alpha, hot, rev, hw = 0.2) {
   if (k <= 0.001 || alpha <= 0.003) return;
-  const n = 40, Lw = [], Rw = [], C = [], hw = 0.2;
+  const n = 40, Lw = [], Rw = [], C = [];
   for (let i = 0; i <= n; i++) {
     const t = rev ? 1 - (i / n) * k : (i / n) * k, p = along(path, t), q = along(path, Math.min(1, t + 0.004)), r0 = along(path, Math.max(0, t - 0.004));
     let dx = q.x - r0.x, dy = q.y - r0.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
     Lw.push([p.x - dy * hw, p.y + dx * hw]); Rw.push([p.x + dy * hw, p.y - dx * hw]); C.push([p.x, p.y]);
   }
-  R.path(C, { color: TOOL_COL, width: 0.36, alpha: alpha * (0.06 + 0.1 * hot) });
+  R.path(C, { color: TOOL_COL, width: hw * 1.8, alpha: alpha * (0.06 + 0.1 * hot) });
   R.path(Lw, { color: TOOL_COL, width: 0.03, minPx: 1, alpha: alpha * (0.45 + 0.4 * hot) });
   R.path(Rw, { color: TOOL_COL, width: 0.03, minPx: 1, alpha: alpha * (0.45 + 0.4 * hot) });
 }
-function drawTool(S, R, t) {
-  const a = t.a * t.TB.alpha; if (a <= 0.003) return;
-  tube(R, t.out, t.k, a, t.glowOut);
-  tube(R, t.back, t.k, a, t.glowBack, true);
-  const size = Math.max(0.5, 14 / R.ppu);
-  R.text(t.tool.name, t.TB.x, t.TB.top + 1.6, { font: 'mono', size, align: 'center', color: TOOL_COL, alpha: a * t.nameA * 0.92, glow: 0.35 });
+// tool names (VT323, by each tool's outer corner); drawn under the boards so tokens pass over them
+function drawRackNames(R, r) {
+  const a = r.a * r.T0.alpha * r.nameA; if (a <= 0.003) return;
+  const size = Math.max(0.42, 13.5 / R.ppu), al = r.s < 0 ? 'left' : 'right';
+  r.tools.forEach((T, i) => R.text(r.names[i], r.s < 0 ? T.left + 0.05 : T.right - 0.05, T.top + 0.14, { font: 'mono', size, align: al, color: TOOL_COL, alpha: a * 0.92, glow: 0.35 }));
+  if (r.sub) {   // the small agent's own tool, its name stacked over its box (short lines: it sits at the outer edge)
+    const sz = Math.max(0.3, 11 / R.ppu), words = r.sub.name.split(' ');
+    words.forEach((w, i) => R.text(w, r.sub.cx, r.sub.y + r.sub.size / 2 + 0.14 + (words.length - 1 - i) * sz * 1.05, { font: 'mono', size: sz, align: 'center', color: TOOL_COL, alpha: a * 0.85, glow: 0.3 }));
+  }
 }
-// the arm: a line out of the chute's mouth with a gripper that closes round the token
-function drawArm(R, c) {
-  const A0 = c.arm; if (!A0 || A0.a <= 0.01) return;
-  const px = c.t.wall, py = c.t.yC, tx = A0.x, ty = A0.y;
+function drawRack(S, R, r) {
+  const a = r.a * r.T0.alpha; if (a <= 0.003) return;
+  tube(R, r.out, r.k, a, r.glowOut);
+  tube(R, r.back, r.k, a, r.glowBack, true);
+  if (r.sub) {
+    const b = r.sub, h = b.size / 2, x0 = b.cx - h, x1 = b.cx + h, y0 = b.y - h, y1 = b.y + h, ka = a * clamp(r.k * 1.5 - 0.3);
+    if (ka > 0.003) {
+      if (b.glow > 0.01) R.rect(x0, y0, b.size, b.size, { fill: `rgba(127,216,255,${(0.22 * b.glow * ka).toFixed(3)})` });
+      R.path([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], { close: true, color: TOOL_COL, width: 0.03, minPx: 1, alpha: ka * (0.7 + 0.3 * b.glow) });
+      R.line(b.edge, b.y, b.cx - r.s * h, b.y, { color: TOOL_COL, width: 0.025, minPx: 1, alpha: ka * 0.5 });   // its link to RESEARCH
+    }
+  }
+}
+// an arm: a line out of a port with a gripper that closes round the token
+function drawArm(R, arm) {
+  if (!arm || arm.a <= 0.01) return;
+  const px = arm.px, py = arm.py, tx = arm.x, ty = arm.y, sc = arm.sc ?? 1;
   let dx = tx - px, dy = ty - py; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-  const nx = -dy, ny = dx, g = 0.24, bx = tx - dx * 0.21, by = ty - dy * 0.21, f = 0.3 * A0.grip + 0.12;
-  const o = { color: TOOL_COL, width: 0.05, minPx: 1.5, alpha: A0.a };
+  const nx = -dy, ny = dx, g = 0.24 * sc, bx = tx - dx * 0.21 * sc, by = ty - dy * 0.21 * sc, f = (0.3 * arm.grip + 0.12) * sc;
+  const o = { color: TOOL_COL, width: 0.05 * sc, minPx: 1.3, alpha: arm.a };
   R.line(px, py, bx, by, o);
   R.path([[bx + nx * g + dx * f, by + ny * g + dy * f], [bx + nx * g, by + ny * g], [bx - nx * g, by - ny * g], [bx - nx * g + dx * f, by - ny * g + dy * f]], o);
 }
-const wordOfTool = (tool) => tool.gives[0].t.trim();
-const wideView = (S, L, B) => H.fitView(S, L, B.bottom, { w: 2 * (SIDE_X + 2) + 1.4 });
-// on a narrow screen, frame one side board and half the main board (on a wide one this is the wide view)
+const wideView = (S, L, B) => H.fitView(S, L, B.bottom, { w: 2 * (RX + 1.8 + 1.3) + 1.6 });
+// on a narrow screen, frame one rack and half the main board (on a wide one this is the wide view)
 function sideView(S, L, B, s) {
-  const W = wideView(S, L, B), w = 13.6, asp = S.R.W / S.R.H, vw = Math.max(W.h * asp, w);
-  return { x: s * Math.max(0, SIDE_X + 2.45 - vw / 2), y: W.y, w, h: W.h };
+  const W = wideView(S, L, B), w = 14.6, asp = S.R.W / S.R.H, vw = Math.max(W.h * asp, w), edge = RX + 1.8 + (s < 0 ? 1.3 : 0.3);
+  return { x: s * Math.max(0, edge + 0.6 - vw / 2), y: W.y, w, h: W.h };
 }
 function prevEnd(S) {
   if (typeof AF.ends.s4 === 'function') {
@@ -380,21 +434,21 @@ function prevEnd(S) {
   S.cam.set(H.stdView(B));
   return { B, L, toks: [] };
 }
-const slotK = (w) => A.slots.indexOf(w);
+const wordOf = (g) => String(g.t).trim();
 
 AF.ends.s5 = (S) => {
   const B = H.mainBoard(S, { slots: A.slots }), L = H.lens(H.stdLine(S, B));
-  H.setExt(B, false); B.extAlpha = 0;   // the tools stand where the main board's endless field was
+  H.setExt(B, false); B.extAlpha = 0;   // the racks stand where the main board's endless field was
   L.set(A.prompt, 'normal', { instant: true });
   const n0 = L.count; L.add(A.answer, { style: 'lit', stagger: 0 }); L.snap();
-  const tools = A.tools.map((tool, j) => makeTool(S, B, tool, j));
-  for (const t of tools) L.style(n0 + A.answer.indexOf(wordOfTool(t.tool)), 'tool');
+  const racks = ['left', 'right'].map((side) => makeRack(S, B, side));
+  for (const tr of S5_COPY.trips) L.style(n0 + A.answer.indexOf(wordOf(tr.out)), 'tool');
   const toks = [];
   for (const i in LAND) toks.push(H.restIn(S, B, A.prompt[i].id, slotK(LAND[i])));
-  for (const t of tools) { const g = t.tool.gives[0]; toks.push(H.restIn(S, B, g.id, slotK(g.t.trim()), { color: TOKEN_TINT })); }
+  for (const tr of S5_COPY.trips) toks.push(H.restIn(S, B, tr.out.id, slotK(wordOf(tr.out)), { color: TOKEN_TINT }));
   toks.forEach((t) => { t.settled = true; });
   S.cam.set(wideView(S, L, B));
-  return { B, L, toks, tools: tools.map((t) => t.TB), apparatus: tools, draw: (S2, R) => tools.forEach((t) => drawTool(S2, R, t)) };
+  return { B, L, toks, tools: racks.flatMap((r) => r.tools), apparatus: racks, draw: (S2, R) => racks.forEach((r) => { drawRackNames(R, r); drawRack(S2, R, r); }) };
 };
 
 AF.scene({
@@ -402,8 +456,9 @@ AF.scene({
   enter(S) {
     const E = prevEnd(S), B = (S.B = H.edgeDividers(E.B)), L = (S.L = H.lens(E.L));
     const lower = [E.B2, E.B3].filter(Boolean), old = (E.toks || []).filter((t) => t && t.alive);
-    S.tools = []; S.catchers = []; S.toks = []; S.tags = [];
-    // the main board's endless field leaves the physics now (it is still drawn) and fades out as the tools arrive in
+    S.racks = []; S.trips = []; S.toks = []; S.tags = [];
+    H.natural(S); H.softSlots(H.stiff(B));
+    // the main board's endless field leaves the physics now (it is still drawn) and fades out as the racks arrive in
     // its place, so every fall is planned on the board as it will be when it happens
     H.setExt(B, false);
 
@@ -424,109 +479,138 @@ AF.scene({
       S.n0 = L.count; L.add(A.answer, { hidden: true, style: 'lit' });
     });
 
-    // ---- 2. the tools slide in at the sides, chutes draw on, the camera widens ----
-    S.at(T.tools - 0.5, () => S.anim(1.3, (k) => { B.extAlpha = 1 - k; }, ease.sine));   // the endless field makes way
+    // ---- 2. the racks slide in at the sides (the endless field makes way), chutes draw on, the camera widens ----
+    S.at(T.tools - 0.5, () => S.anim(1.3, (k) => { B.extAlpha = 1 - k; }, ease.sine));
     S.at(T.tools, () => {
-      A.tools.forEach((tool, j) => {
-        const t = makeTool(S, B, tool, j, { k: 0, a: 1, nameA: 0 }), x1 = t.TB.x, dx = t.s * 7, y = t.TB.y;
-        t.TB.alpha = 0; t.TB.setOffset(x1 + dx, y);
-        S.anim(1.7, (k) => { t.TB.setOffset(x1 + dx * (1 - k), y); t.TB.alpha = Math.min(1, k * 1.6); }, ease.out);
-        S.later(1.3, () => S.anim(1.2, (k) => { t.k = k; }, ease.io));
-        S.later(1.9, () => S.anim(0.8, (k) => { t.nameA = k; }, ease.sine));
-        t.TB.onLand = (b, k) => { const c = S.catchers.find((q) => q.tok === b); if (c && c.state === 'tool') through(c, k); };
-        S.tools.push(t);
+      ['left', 'right'].forEach((side, j) => {
+        const r = makeRack(S, B, side, { k: 0, a: 1, nameA: 0 }), dx = r.s * 7.5;
+        const home = r.tools.map((T) => [T.x, T.y]);
+        r.tools.forEach((T, i) => { T.alpha = 0; T.setOffset(home[i][0] + dx, home[i][1]); });
+        r.tools.forEach((T, i) => S.later(i * 0.25, () => S.anim(1.6, (k) => { T.setOffset(home[i][0] + dx * (1 - k), home[i][1]); T.alpha = Math.min(1, k * 1.6); }, ease.out)));
+        S.later(1.5, () => S.anim(1.2, (k) => { r.k = k; }, ease.io));
+        S.later(2.0, () => S.anim(0.8, (k) => { r.nameA = k; }, ease.sine));
+        r.T0.onLand = (b) => { const c = S.trips.find((q) => q.tok === b && q.r === r); if (c) toLower(c); };
+        r.T1.onLand = (b) => { const c = S.trips.find((q) => q.tok === b && q.r === r); if (c) backOut(c); };
+        S.racks.push(r);
       });
       S.cam.to(wideView(S, L, B), 2.4, ease.io);
     });
 
-    // ---- 3. the question's tokens drop ----
-    // every planned fall on the main board is worked out now, from fixed release points, long before it is needed
+    // ---- 3. plans: every planned fall is worked out ahead, from fixed release points ----
     const th0 = A.prompt.map(() => S.rand(0, TAU));
     const jobs = (S.jobs = {});
     for (const i in LAND) jobs[i] = H.plan(S, B, { kind: 1, tok: A.prompt[i].id, x: SPAWN_X[i], y: B.spawnY, th: th0[i], R: B.tokenR }, slotK(LAND[i]));
-    // the caught ones are planned toward a slot on their tool's side, so they are well over that side half way down
-    const decoy = { left: 'cold', right: 'open' };
-    A.tools.forEach((tool) => tool.takes.forEach((i) => { jobs[i] = H.plan(S, B, { kind: 1, tok: A.prompt[i].id, x: SPAWN_X[i], y: B.spawnY, th: th0[i], R: B.tokenR }, slotK(decoy[tool.side])); }));
-    const when = { 0: T.drops, 1: T.drops + T.gap, 2: T.drops + 2 * T.gap, 3: T.drops + 3 * T.gap, 4: T.drops + 4 * T.gap, 5: T.tool1, 6: T.tool2, 7: T.last };
-    A.prompt.forEach((p, i) => S.at(when[i], () => {
-      const tool = A.tools.find((q) => q.takes.includes(+i));
-      const tok = H.wordToken(S, L, i, { R: B.tokenR, to: { x: SPAWN_X[i], y: B.spawnY }, th: th0[i], done: (tk) => { jobs[i].release(tk); tk.lit = 0.6; } });
-      tok.wn = i;
-      if (!tool) { tok.ai = A.answer.indexOf(LAND[i]); S.toks.push(tok); return; }
-      // a tool's token: its fall through the tool and the new token's fall back into the main board are planned now
-      const t = S.tools.find((q) => q.tool === tool), g = tool.gives[0], word = wordOfTool(tool);
-      const c = { tok, tool, t, state: 'falling', thT: th0[i] - t.s * 2.1, thB: th0[i] + t.s * 1.3 };
-      c.jobT = H.plan(S, t.TB, { kind: 1, tok: tok.tok, shape: tok.shape, x: t.out.end.x, y: t.out.end.y, th: c.thT, vx: 0, vy: -DROP_IN, w: 0 }, 1);
-      c.jobB = H.plan(S, B, { kind: 1, tok: g.id, x: t.back.end.x, y: t.back.end.y, th: c.thB, vx: -t.s * LAUNCH, vy: 0, w: 0, R: B.tokenR }, slotK(word));
-      S.catchers.push(c);
+    for (const tr of S5_COPY.trips) {
+      const i = tr.tok, s = tr.side === 'left' ? -1 : 1, c = { tr, i, s, state: 'wait', thT: th0[i] - s * 2.1, thB: th0[i] + s * 1.3, thS: th0[i] + s * 0.7 };
+      c.jM = H.plan(S, B, { kind: 1, tok: A.prompt[i].id, x: SPAWN_X[i], y: B.spawnY, th: th0[i], R: B.tokenR }, slotK(DECOY[i]));
+      S.trips.push(c);
+    }
+    // the returns into the main board (their start, the back chute's mouth, is fixed) and the falls through the racks
+    // (once the racks stand in place); a lower tool's fall starts where the upper tool's ended, so it is planned then
+    S.at(T.tools + 2.2, () => S.trips.forEach((c) => {
+      const r = (c.r = S.racks.find((q) => q.side === c.tr.side));
+      c.jR = H.plan(S, B, { kind: 1, tok: c.tr.out.id, x: r.back.end.x, y: r.back.end.y, th: c.thB, vx: -r.s * LAUNCH, vy: 0, w: 0, R: B.tokenR }, slotK(wordOf(c.tr.out)), { tries: RETURN_TRIES });
+      c.jT0 = H.plan(S, r.T0, { kind: 1, tok: A.prompt[c.i].id, x: r.out.end.x, y: r.out.end.y, th: c.thT, vx: 0, vy: -DROP_IN, w: 0, R: B.tokenR }, 0);
+      if (r.sub) c.jSub = H.plan(S, r.T0, { kind: 1, tok: A.prompt[c.i].id, x: r.sub.re.x, y: r.sub.re.y, th: c.thS, vx: -r.s * 1.0, vy: 0, w: 0, R: B.tokenR }, 0);
     }));
 
-    // ---- the catch: an arm reaches out of the chute's mouth so as to meet the token as it reaches the middle row,
-    // grips it, and pulls it into the chute ----
-    const yC = rowY(B, 9.5), spd = () => S.phys.speed;
-    S.reach = (c, x, y, dur) => {
-      const t = c.t; c.arm = { x: t.wall, y: t.yC, a: 0, grip: 1 };
-      S.cam.to(sideView(S, L, B, t.s), 1.4, ease.io);
-      S.anim(Math.max(0.05, dur), (k) => { c.arm.a = Math.min(1, k * 3); c.arm.x = lerp(t.wall, x, k); c.arm.y = lerp(t.yC, y, k); }, ease.out);
-    };
+    // ---- 4. the question's tokens drop ----
+    DROPS.forEach(([i, t]) => S.at(t, () => {
+      const tr = tripOf(i), c = tr && S.trips.find((q) => q.tr === tr);
+      const tok = H.wordToken(S, L, i, { R: B.tokenR, to: { x: SPAWN_X[i], y: B.spawnY }, th: th0[i], done: (tk) => { (c ? c.jM : jobs[i]).release(tk); tk.lit = 0.6; } });
+      tok.wn = i;
+      if (c) { c.tok = tok; c.state = 'falling'; } else { tok.ai = A.answer.indexOf(LAND[i]); S.toks.push(tok); }
+    }));
+
+    const spd = () => S.phys.speed;
+    // ---- an arm out of a port: reaches to meet a token where its run crosses a row, just as it gets there ----
+    S.reach = (c, arm, x, y, dur) => { c.arm = arm; S.anim(Math.max(0.05, dur), (k) => { arm.a = Math.min(1, k * 3); arm.x = lerp(arm.px, x, k); arm.y = lerp(arm.py, y, k); }, ease.out); };
+    // main board: grip, pull into the out chute, up it and into the rack's upper tool
     S.grab = (c) => {
-      const tok = c.tok, t = c.t, s = t.s; H.freeze(tok); c.state = 'arm'; tok.lit = 1;
-      if (!c.arm) S.reach(c, tok.x, tok.y, 0.3);
-      const xc = tok.x, y0 = tok.y, thA = tok.th, len = Math.hypot(t.wall - xc, t.yC - y0), sD = H.hermite(len, 0.85, 0, PULL_V);
+      const tok = c.tok, r = c.r, s = r.s; H.freeze(tok); c.state = 'arm'; tok.lit = 1;
+      if (!c.arm) S.reach(c, { px: r.wall, py: r.yC, x: r.wall, y: r.yC, a: 0, grip: 1 }, tok.x, tok.y, 0.3);
+      if (c.i === CLOSEUP) S.focus(s);
+      const xc = tok.x, y0 = tok.y, thA = tok.th, len = Math.hypot(r.wall - xc, r.yC - y0), sD = H.hermite(len, 0.85, 0, PULL_V);
       S.later(c.arm.a < 1 ? 0.3 : 0, () => {
         c.arm.x = xc; c.arm.y = y0;
         S.anim(0.18, (k) => { c.arm.grip = 1 - k; }, ease.io, () => {
-          // pulled out, lifted a little off the board (drawn a touch bigger) so it passes over the flaps
-          S.anim(0.85, (k) => { const u = sD(k) / Math.max(1e-6, len); tok.x = lerp(xc, t.wall, u); tok.y = lerp(y0, t.yC, u); tok.th = thA - s * 0.9 * u; tok.scale = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, k * 1.25)); c.arm.x = tok.x; c.arm.y = tok.y; }, ease.lin, () => {
+          S.anim(0.85, (k) => { const u = sD(k) / Math.max(1e-6, len); tok.x = lerp(xc, r.wall, u); tok.y = lerp(y0, r.yC, u); tok.th = thA - s * 0.9 * u; tok.scale = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, k * 1.25)); c.arm.x = tok.x; c.arm.y = tok.y; }, ease.lin, () => {
             c.arm = null; c.state = 'out'; tok.scale = 1;
-            // up the chute, into the top of the tool, arriving at the speed its planned fall starts with
-            const thB = tok.th, th1 = c.thT + TAU * Math.round((thB - s * 4 - c.thT) / TAU), sO = H.hermite(t.out.len, 1.5, PULL_V, DROP_IN * spd());
-            S.anim(1.5, (k) => { const p = along(t.out, sO(k) / t.out.len); tok.x = p.x; tok.y = p.y; tok.th = lerp(thB, th1, k); t.glowOut = Math.sin(Math.PI * k); }, ease.lin, () => {
-              t.glowOut = 0; c.state = 'tool'; c.jobT.release(tok);
+            const thB = tok.th, th1 = c.thT + TAU * Math.round((thB - s * 4 - c.thT) / TAU), sO = H.hermite(r.out.len, 1.6, PULL_V, DROP_IN * spd());
+            S.anim(1.6, (k) => { const p = along(r.out, sO(k) / r.out.len); tok.x = p.x; tok.y = p.y; tok.th = lerp(thB, th1, k); r.glowOut = Math.sin(Math.PI * k); }, ease.lin, () => {
+              r.glowOut = 0; c.state = 'tool0'; c.jT0.release(tok);
             });
           });
         });
       });
     };
-    // ---- through the tool: the token drops through its floor into the back chute and comes out a new token on the
-    // way down, no stop; it enters the main board's lower half at the speed its planned fall starts with ----
-    const through = (c, kSlot) => {
-      const old = c.tok, t = c.t, s = t.s, g = t.tool.gives[0], word = wordOfTool(t.tool);
+    // RESEARCH's own tool: a small arm takes the token out of its first row into the WEB SEARCH box and back in
+    S.subGrab = (c) => {
+      const tok = c.tok, r = c.r, b = r.sub, s = r.s; H.freeze(tok); c.state = 'sub';
+      if (!c.arm) S.reach(c, { px: b.edge, py: b.y, x: b.edge, y: b.y, a: 0, grip: 1, sc: 0.6 }, tok.x, tok.y, 0.2);
+      const xc = tok.x, y0 = tok.y, thA = tok.th, thE = c.thS + TAU * Math.round((thA + s * 2 - c.thS) / TAU);
+      S.later(c.arm.a < 1 ? 0.2 : 0, () => {
+        S.anim(0.14, (k) => { c.arm.grip = 1 - k; }, ease.io, () => {
+          S.anim(0.5, (k) => { tok.x = lerp(xc, b.cx, k); tok.y = lerp(y0, b.y, k); tok.th = thA + s * 0.6 * k; tok.scale = 1 + 0.15 * Math.sin(Math.PI * k); c.arm.x = tok.x; c.arm.y = tok.y; c.arm.a = 1 - k; }, ease.io, () => {
+            c.arm = null; tok.lit = 1.4;
+            const rr = Math.min(0.16, b.size * 0.22);
+            S.anim(0.55, (k) => { const a = TAU * k; b.glow = Math.sin(Math.PI * k); tok.x = b.cx + s * rr * Math.sin(a); tok.y = b.y + rr * (1 - Math.cos(a)) * 0.5 - rr * 0.5 * Math.sin(a * 0.5) ** 2; tok.th = lerp(thA + s * 0.6, thA + s * 1.4, k); }, ease.sine, () => {
+              b.glow = 0;
+              const len = Math.hypot(b.re.x - b.cx, b.re.y - b.y), sR = H.hermite(len, 0.45, 0, 1.0 * spd()), th1 = tok.th;
+              S.anim(0.45, (k) => { const u = sR(k) / Math.max(1e-6, len); tok.x = lerp(b.cx, b.re.x, u); tok.y = lerp(b.y, b.re.y, u); tok.th = lerp(th1, thE, k); tok.scale = 1; }, ease.lin, () => {
+                tok.lit = 1; c.state = 'tool0b'; c.jSub.release(tok);
+              });
+            });
+          });
+        });
+      });
+    };
+    // a new token where an old one was: same place and motion, its own shape, flashing as it changes, its word beside it
+    const swap = (c, old, g) => {
+      const nt = S.token({ id: g.id, x: old.x, y: old.y, th: old.th, R: B.tokenR, morph: 0, lit: 1.6, color: TOKEN_TINT, idAlpha: 0, pin: true });
+      old.alive = false; c.tok = nt; nt.word = wordOf(g);
+      S.tags.push({ tok: nt, a: 0 });
+      S.anim(0.4, (k) => { nt.morph = k; nt.lit = 1.6 - 0.6 * k; }, ease.out);
+      return nt;
+    };
+    // upper tool → lower tool: on landing it becomes the upper tool's result and drops straight through the open tray
+    // into the lower tool, on its planned run (worked out from where the upper run ends)
+    const toLower = (c) => {
+      const r = c.r, old = c.tok; if (c.state !== 'tool0' && c.state !== 'tool0b') return;
+      r.T0.openSlots(true, [0]); r.T0.light(0, 1.2);
+      const nt = swap(c, old, c.tr.mid);
+      c.state = 'tool1'; c.closeT0 = true;
+      if (!c.jT1) c.jT1 = H.plan(S, r.T1, { kind: 1, tok: c.tr.mid.id, x: old.x, y: old.y, th: old.th, vx: old.vx, vy: old.vy, w: old.w || 0, R: B.tokenR }, 0);
+      c.jT1.release(nt);
+    };
+    // lower tool → back chute: on landing it becomes the final result, drops through the tray into the back chute and
+    // runs down it into the main board's lower half, arriving at the speed its planned fall starts with
+    const backOut = (c) => {
+      const r = c.r, old = c.tok, s = r.s; if (c.state !== 'tool1') return;
       const v0 = Math.hypot(old.vx, old.vy) * spd();
-      H.freeze(old); c.state = 'make'; old.lit = 1.2;
-      t.TB.openSlots(true, [kSlot]);
-      const path = mkPath([{ x: old.x, y: old.y }, ...t.backPts], 3), D = 1.75, sB = H.hermite(path.len, D, v0, LAUNCH * spd());
-      const fy = (t.TB.bottom - old.y) / (t.backPts[t.backPts.length - 1].y - old.y);   // ≈ where it passes the floor
-      const thA = old.th, th2 = c.thB + TAU * Math.round((thA + s * 5 - c.thB) / TAU);
-      let nt = null;
+      r.T1.openSlots(true, [0]); r.T1.light(0, 1.2);
+      const nt = swap(c, old, c.tr.out); nt.ai = A.answer.indexOf(wordOf(c.tr.out)); nt.tool = true; S.toks.push(nt);
+      c.state = 'back';
+      const path = mkPath([{ x: nt.x, y: nt.y }, ...r.backPts], 3), D = 1.6, sB = H.hermite(path.len, D, v0, LAUNCH * spd());
+      const thA = nt.th, th2 = c.thB + TAU * Math.round((thA + s * 5 - c.thB) / TAU);
       S.anim(D, (k) => {
-        const q = sB(k) / path.len, p = along(path, q), th = lerp(thA, th2, k);
-        const kSwap = clamp(fy * 0.9, 0.08, 0.3);
-        if (!nt && k >= kSwap) {
-          nt = S.token({ id: g.id, x: p.x, y: p.y, th, R: B.tokenR, pin: true, morph: 0, lit: 1.6, color: TOKEN_TINT, idAlpha: 0 });
-          old.alive = false; c.tok = nt; nt.ai = A.answer.indexOf(word); nt.tool = true; nt.word = word; S.toks.push(nt);
-          S.tags.push({ tok: nt, a: 0 });
-          t.TB.openSlots(false, [kSlot]);
-        }
-        if (!nt) { old.x = p.x; old.y = p.y; old.th = th; old.morph = 1 - U.smooth(k / kSwap); old.lit = 1.2 + 0.6 * k / kSwap; }
-        else { nt.x = p.x; nt.y = p.y; nt.th = th; nt.morph = U.smooth((k - kSwap) / 0.25); nt.lit = 1.6 - 0.8 * U.smooth((k - kSwap) / 0.5); }
-        t.glowBack = Math.sin(Math.PI * k);
-      }, ease.lin, () => { t.glowBack = 0; c.state = 'main'; nt.morph = 1; c.jobB.release(nt); });
+        const p = along(path, sB(k) / path.len); nt.x = p.x; nt.y = p.y; nt.th = lerp(thA, th2, k);
+        r.glowBack = Math.sin(Math.PI * k);
+        if (k > 0.3 && r.T1.floor[0].on === false) r.T1.openSlots(false, [0]);
+      }, ease.lin, () => { r.glowBack = 0; c.state = 'main'; nt.morph = 1; c.jR.release(nt); });
     };
-    // camera: after the first tool, over to the second; after the second, back to the wide view
-    S.after = (c) => {
-      const other = S.catchers.find((q) => q !== c && q.state !== 'done' && q.state !== 'main');
-      if (!other) S.later(0.6, () => S.cam.to(wideView(S, L, B), 2.2, ease.io));
-    };
-    S.yC = yC;
+    // camera (narrow screens): over to the rack at work; back to the wide view when every trip is home
+    S.focusSide = 0;
+    S.focus = (s) => { if (S.focusSide === s) return; S.focusSide = s; S.cam.to(sideView(S, L, B, s), 1.4, ease.io); };
+    S.home = () => { if (S.trips.every((q) => q.state === 'done')) S.later(0.6, () => { S.focusSide = 0; S.cam.to(wideView(S, L, B), 2.2, ease.io); }); };
 
-    // ---- 4. the answer is written after the question in sentence order; tool words in cyan ----
+    // ---- 5. the answer is written after the question in sentence order; tool words in cyan ----
     B.onLand = (b, k) => {
       if (b.kind !== 1 || b.ai === undefined || b.ai < 0) return;
       const at = S.n0 + b.ai, from = H.toNative(L, { x: B.binX(k), y: B.bottom + B.slotH * 0.55 });
       L.reveal(at, { from, style: b.tool ? 'tool' : 'lit', flyDur: 1.1 });
       S.got = S.got || {}; S.got[b.ai] = { w: B.labels[k].t, k, want: slotK(A.answer[b.ai]) };
-      const c = S.catchers.find((q) => q.tok === b); if (c) { c.state = 'done'; S.after(c); }
+      const c = S.trips.find((q) => q.tok === b); if (c) { c.state = 'done'; S.home(); }
       if (Object.keys(S.got).length === A.answer.length) {   // the whole answer is in: read it once more
         S.doneT = S.t;
         S.later(2.0, () => A.answer.forEach((_, j) => S.later(j * 0.08, () => L.hl(S.n0 + j, 0.9))));
@@ -535,28 +619,36 @@ AF.scene({
   },
   update(S) {
     H.work(S);
-    const B = S.B, yC = S.yC, sp = S.phys.speed;
-    for (const c of S.catchers) {
-      if (c.state !== 'falling' || !c.t) continue;
-      const tok = c.tok, P = tok.path;
+    const B = S.B, yC = rowY(B, 9.5), sp = S.phys.speed;
+    for (const c of S.trips) {
+      const tok = c.tok;
+      // a lower tool's fall is planned as soon as the upper run it continues is known
+      const par = c.r && (c.r.sub ? c.jSub : c.jT0);
+      if (par && par.ready && par.path && !c.jT1) { const P = par.path, n = P.n - 1; c.jT1 = H.plan(S, c.r.T1, { kind: 1, tok: c.tr.mid.id, x: P.xy[3 * n], y: P.xy[3 * n + 1], th: P.xy[3 * n + 2], vx: P.end.vx, vy: P.end.vy, w: P.end.w, R: B.tokenR }, 0); }
+      if (c.closeT0 && tok && !tok.pin && tok.y < c.r.T0.bottom - 1.1) { c.r.T0.openSlots(false, [0]); c.closeT0 = false; }
+      // intercepts: the main board's arm at its middle row; RESEARCH's small arm at its first row
+      const watch = c.state === 'falling' && c.r ? { y: yC, arm: () => ({ px: c.r.wall, py: c.r.yC, a: 0, grip: 1 }), go: () => S.grab(c) }
+        : c.state === 'tool0' && c.r && c.r.sub ? { y: c.r.sub.y, arm: () => ({ px: c.r.sub.edge, py: c.r.sub.y, a: 0, grip: 1, sc: 0.6 }), go: () => S.subGrab(c) } : null;
+      if (!watch) continue;
+      const P = tok.path;
       if (P && P.stride === 3) {
-        // intercept: the arm leaves so as to arrive where the run crosses the middle row, just as the token does
-        if (c.ic === undefined) c.ic = H.pathCross(P, yC);
+        if (c.icFor !== P) { c.icFor = P; c.ic = H.pathCross(P, watch.y); }
         if (c.ic > 0) {
           const left = (c.ic * P.h - tok.pt) / sp;
-          if (!c.arm && left <= ARM) S.reach(c, P.xy[3 * c.ic], P.xy[3 * c.ic + 1], left);
-          if (left <= 0) S.grab(c);
+          if (!c.arm && left <= ARM * (watch.y === yC ? 1 : 0.7)) S.reach(c, watch.arm(), P.xy[3 * c.ic], P.xy[3 * c.ic + 1], left);
+          if (left <= 0) watch.go();
           continue;
         }
       }
-      if (!tok.pin && tok.y < yC) S.grab(c);   // no run to read (fallback steering): catch it as it passes
+      if (!tok.pin && tok.y < watch.y) watch.go();   // no run to read (fallback steering): catch it as it passes
     }
     for (const tok of S.toks) if (H.settleWhenStill(S, tok, B)) { const l0 = tok.lit || 0; S.anim(1.2, (k) => { tok.lit = l0 * (1 - k); }, ease.sine); }
-    for (const g of S.tags) g.a = g.tok.settled ? Math.max(0, g.a - S.dt * 0.8) : Math.min(1, g.a + S.dt * 3);
+    for (const g of S.tags) g.a = !g.tok.alive ? 0 : g.tok.settled ? Math.max(0, g.a - S.dt * 0.8) : Math.min(1, g.a + S.dt * 3);
   },
+  under(S, R) { for (const r of S.racks) drawRackNames(R, r); },
   draw(S, R) {
-    for (const t of S.tools) drawTool(S, R, t);
-    for (const c of S.catchers) drawArm(R, c);
+    for (const r of S.racks) drawRack(S, R, r);
+    for (const c of S.trips) drawArm(R, c.arm);
     for (const g of S.tags) {
       if (g.a <= 0.01 || !g.tok.alive) continue;
       const size = Math.max(0.36, 13 / R.ppu), r = g.tok.shape.R;

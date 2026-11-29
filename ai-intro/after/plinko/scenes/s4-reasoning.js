@@ -119,6 +119,14 @@ if (!AF.S45) AF.S45 = (() => {
     B._cols.push(...B._s45div); P.dirty = true;
     return B;
   };
+  // ---- natural falls: no air-drag speed cap (a drop keeps accelerating), low restitution for tokens (at most a
+  // small bounce), and stiff flaps, critically damped, that a hit barely swings and that return without wobble.
+  // The planner's private copies take the same parameters (syncRest), so plans and replays obey the same physics.
+  H.PHYS_KEYS = ['G', 'drag', 'vdrag', 'qd', 'eLow', 'mu', 'scat', 'lean', 'leanMax', 'muT', 'roll', 'wdrag', 'tokBounce', 'unstick', 'unstickT', 'tokUnstickT'];
+  H.natural = (S) => { Object.assign(S.phys, { qd: 0, tokBounce: 0.45, muT: 0.35 }); return S; };
+  H.stiff = (B, t = 0.7) => { B.setTension(t); for (const f of B.flaps) f.c.C = 2 * Math.sqrt(f.c.K * f.c.I); return B; };
+  // slots that catch a falling token dead: floors and dividers with little restitution (a token lands, at most a small bounce)
+  H.softSlots = (B, e = 0.1) => { for (const c of [...B.floor, ...B.dividers, ...(B._s45div || [])]) c.e = e; return B; };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -168,11 +176,12 @@ if (!AF.S45) AF.S45 = (() => {
   };
   const setA = (c, a) => { c.a = a; c._a = a; c.co = Math.cos(a); c.si = Math.sin(a); };
   const syncRest = (W, B) => {
+    for (const k of H.PHYS_KEYS) W.P[k] = B.phys[k];
     for (const c of W.act) c._ka = 0; W.act.length = 0;
     B.flaps.forEach((f, i) => { const c = W.C.flaps[i].c; Object.assign(c, { rest: f.c.rest, base: f.c.rest, w: 0, hinged: f.c.hinged, K: f.c.K, C: f.c.C, I: f.c.I }); setA(c, f.c.rest); });
     // the endless field's outer flaps and filler slots as they are now (B.setExt may have taken them out)
     let ch = false;
-    B._cols.forEach((c, i) => { const d = W.C._cols[i]; if (d.on !== c.on) { d.on = c.on; ch = true; } });
+    B._cols.forEach((c, i) => { const d = W.C._cols[i]; d.e = c.e; if (d.on !== c.on) { d.on = c.on; ch = true; } });
     (B.extLanders || []).forEach((l, i) => { W.C.extLanders[i].on = l.on; });
     if (ch) W.P.index();
   };
@@ -261,12 +270,13 @@ if (!AF.S45) AF.S45 = (() => {
     let used = 0;
     while (Q.length && used < budget) {
       const j = Q[0], W = j.W;
-      if (!j.gen) { if (!j.tries) syncRest(W, j.B); j.gen = planGen(W, j.st, j.k, Object.assign({}, TRIES[j.tries++], j.o)); }
+      const TR = j.o.tries || TRIES;   // o.tries: a plan's own ladder of leans (e.g. a long sideways run)
+      if (!j.gen) { if (!j.tries) syncRest(W, j.B); j.gen = planGen(W, j.st, j.k, Object.assign({}, TR[j.tries++], j.o)); }
       const s0 = W.steps, r = j.gen.next(); used += W.steps - s0 + 1;
       if (!r.done) continue;
       j.gen = null;
       if (r.value) { j.path = r.value; j.ready = true; Q.shift(); if (j.body) launch(j); }
-      else if (j.tries >= TRIES.length) {   // all tries failed (rare): the engine's planner and its fallback steering
+      else if (j.tries >= TR.length) {   // all tries failed (rare): the engine's planner and its fallback steering
         Q.shift(); j.failed = true; j.ready = true; j.eng = j.B.plan(j.src, j.k);
         if (j.body) launch(j);
       }
@@ -280,8 +290,10 @@ const H = AF.S45, { clamp, lerp, ease } = U;
 
 // ===== s4 =====
 const GAP = 1.2;                                           // between stacked boards
-// each check has its own trained field, across its whole endless field: smooth noise like board 1's, a different look
-const FIELDS = [AF.FIELD.trained, AF.FIELD.noise(8191), AF.FIELD.noise(9203)];
+// each check has its own trained field, across its whole endless field: smooth noise like board 1's, a different look,
+// firm (every flap tilted at least 0.35) so the low-bounce tokens roll off instead of stopping on a level flap
+const firm = (f, m) => (u, v) => { const a = f(u, v); return Math.sign(a || 1) * (m + Math.abs(a) * (1 - m)); };
+const FIELDS = [AF.FIELD.trained, firm(AF.FIELD.noise(8191), 0.35), firm(AF.FIELD.noise(9203), 0.35)];
 const STEP = 0.9;                                          // seconds between one slot opening and the next
 const FLY = 1.15;                                          // a landed word's flight up into the sentence
 const T = { draft1: 0.8, zoom1: 1.6, zoom1Dur: 3.8, drop1: 5.8, draft2: 16.4, zoom2: 17.2, zoom2Dur: 4.2, drop2: 21.8, glow: 31.8 };
@@ -315,6 +327,7 @@ function writeLine(L, pass) {
 
 AF.ends.s4 = (S) => {
   const B1 = H.mainBoard(S, { field: FIELDS[0] }), B2 = lower(S, B1, FIELDS[1]), B3 = lower(S, B2, FIELDS[2]);
+  [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
   const L = H.lens(H.stdLine(S, B1));
   writeLine(L, 2);
   const toks = ST.PROMPT.map((p, i) => H.restIn(S, B3, p.id, B3.slotOf(ST.PASSES[2][i])));
@@ -327,10 +340,11 @@ AF.scene({
   id: 's4', title: 'Reasoning', sec: SEC, order: 4,
   enter(S) {
     const E = prevEnd(S), B1 = H.edgeDividers(E.B), L = (S.L = H.lens(E.L));
+    H.natural(S);   // real drops: no speed cap, small bounces; the flaps below are stiff (H.stiff)
     const toks = (S.toks = ST.PROMPT.map((p, i) => H.findTok(S, p.id) || H.restIn(S, B1, p.id, B1.slotOf(ST.ANSWER[i]))));
     toks.forEach((t, i) => { H.freeze(t); t.wn = i; t.lit = t.lit || 0; if (!t.landed) t.landed = { lander: B1.lander, k: B1.binOf(t.x), t: 0 }; });
     const B2 = (S.B2 = lower(S, B1, FIELDS[1])), B3 = (S.B3 = lower(S, B2, FIELDS[2]));
-    S.B1 = B1;
+    S.B1 = B1; [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
     for (const B of [B2, B3]) { B.alpha = 0; B.labelAlpha = 0; }
     const n0 = (S.n0 = L.count - ST.ANSWER.length);   // the answer is the end of s3's line; checks replace it in place
     S.marks = []; S.flyers = [];

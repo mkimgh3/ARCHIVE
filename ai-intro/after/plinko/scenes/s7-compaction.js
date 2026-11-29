@@ -105,9 +105,12 @@ AF.scene({
       const words = col.words.filter((w) => w.on && !w.gone && (w.turn === S.Tc || w.turn === ask));
       const total = words.reduce((n, w) => n + w.tok, 0);
       CTX.sweep(S, words, 1.3, { round: 1 });
+      // the field leans a little further toward the funnel with this rain's hits (and lands exactly on D7 below)
+      B.train(CTX.D7, { rate: 0.03, noise: 0.003, finish: T.deadline + 0.4 - T.sweep });
       CTX.writer(S, ans, { round: 1, total, deadline: T.deadline, rate: 20 });
     });
     K.onLand.push((b, k) => { if (b.round) B.light(k, 0.55); });
+    S.at(T.deadline + 0.6, () => { B.stopTraining(); B.setField(CTX.D7, 1.0, ease.io); });
   },
   update(S, t, dt) { if (AF.CTX) AF.CTX.update(S, dt); },
   draw(S, R) {
@@ -131,7 +134,7 @@ AF.scene({
 AF.ends = AF.ends || {};
 AF.ends.s7 = (S) => {
   const CTX = AF.CTX, K = CTX.init(S);
-  const B = (S.B = CTX.board(S, CTX.DRIFT));
+  const B = (S.B = CTX.board(S, CTX.D7));
   const col = (S.col = K.col = new CTX.Column(S, B));
   const Tc = col.addTurn('ctx', ST.COMPACT); Tc.outline = 0.6;
   col.addTurn('user', ST.FATIGUE.ask);

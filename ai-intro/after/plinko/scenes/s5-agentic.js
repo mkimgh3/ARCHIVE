@@ -121,7 +121,7 @@ const SIDE = { scale: 0.4, cols: 6, rows: 4, slots: 3, topPad: 1.2, slotH: 1.4, 
 const LAND = { 0: 'degrees', 1: 'It', 2: 'is', 3: '.', 4: 'outside', 7: 'and' };
 const LAUNCH = { left: 1.8, right: 2.7 };   // speed the new token leaves the chute into the main board (tested 14/14 plans each)
 const SPAWN_X = [-3.1, -1.7, -0.5, 0.7, 1.9, -2.3, 2.3, 3.2];   // fixed (never from text widths: plans must not depend on fonts)
-const T = { fade: 0.3, cam1: 0.5, clear: 1.3, flip: 2.0, ask: 2.6, tools: 4.4, drops: 7.2, gap: 0.62, tool1: 10.5, tool2: 17.4, last: 18.6, glow: 0 };
+const T = { fade: 0.3, cam1: 0.5, clear: 1.3, flip: 2.0, ask: 2.6, tools: 4.4, drops: 7.2, gap: 0.62, tool1: 10.5, tool2: 17.4, last: 18.6 };
 const SEC = 36;
 // rows of the main board: caught at the middle row, fed back between rows 13 and 14 (the lower half)
 const rowY = (B, r) => B.fieldTop - r * B.DY;
@@ -156,7 +156,7 @@ function makeTool(S, B, tool, j, o = {}) {
   const back = mkPath([{ x: s * SIDE_X, y: TB.bottom - 0.02 }, { x: s * SIDE_X, y: yR + 0.3 }, { x: s * (SIDE_X - 1.9), y: yR + 0.04 }, { x: wall, y: yR }, { x: wall - s * 0.45, y: yR }], 3);
   return { tool, j, s, TB, yC, yR, wall, out, back, k: o.k ?? 1, a: o.a ?? 1, nameA: o.nameA ?? 1, glowOut: 0, glowBack: 0 };
 }
-// a tube along a cubic: two thin walls either side of the centre line (k: how much of it is drawn, from its start)
+// a chute: two thin walls either side of its centre line and a faint glow between (k: how much of it is drawn)
 function tube(R, path, k, alpha, hot, rev) {
   if (k <= 0.001 || alpha <= 0.003) return;
   const n = 40, Lw = [], Rw = [], C = [], hw = 0.2;
@@ -227,7 +227,6 @@ AF.scene({
     const E = prevEnd(S), B = (S.B = E.B), L = (S.L = H.lens(E.L));
     const lower = [E.B2, E.B3].filter(Boolean), old = (E.toks || []).filter((t) => t && t.alive);
     S.tools = []; S.catchers = []; S.toks = []; S.tags = [];
-    const yC = rowY(B, 9.5);
 
     // ---- 1. the lower boards fall away, back to board 1, a new question, a new vocabulary ----
     S.at(T.fade, () => {
@@ -356,7 +355,7 @@ AF.scene({
     for (const t of S.tools) drawTool(S, R, t);
     for (const c of S.catchers) {
       drawArm(R, c);
-      if ((c.state === 'out' || c.state === 'back') && c.tok) R.token(c.tok);   // over the port openings
+      if ((c.state === 'arm' || c.state === 'out' || c.state === 'back') && c.tok) R.token(c.tok);   // over the port openings
     }
     for (const g of S.tags) {
       if (g.a <= 0.01 || !g.tok.alive) continue;

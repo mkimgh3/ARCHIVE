@@ -158,7 +158,7 @@ AF.scene({
     const toks = (S.toks = ST.PROMPT.map((p, i) => H.findTok(S, p.id) || H.restIn(S, B1, p.id, B1.slotOf(ST.ANSWER[i]))));
     toks.forEach((t, i) => { H.freeze(t); t.wn = i; t.lit = t.lit || 0; });
     const B2 = (S.B2 = lower(S, B1, FIELDS[1])), B3 = (S.B3 = lower(S, B2, FIELDS[2]));
-    S.B1 = B1; S.boards4 = [B1, B2, B3];
+    S.B1 = B1;
     for (const B of [B2, B3]) { B.alpha = 0; B.labelAlpha = 0; }
     const n0 = L.count - ST.ANSWER.length;            // the answer is the end of s3's line
     S.passAt = [n0]; S.marks = [];

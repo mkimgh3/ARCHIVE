@@ -27,11 +27,20 @@ if (!AF.tokKit) AF.tokKit = (() => {
     }
     return { x: B.binX(k), y: B.bottom + 0.02 * B.scale + best, th: bt };
   };
-  // a landed token eases into its rest pose and stays there (pinned: the engine's unstick would keep it rolling)
-  K.settle = (S, b, pose, dur = 0.45) => {
-    b.pin = true; b.path = null; b.vx = b.vy = b.w = 0;
-    const x0 = b.x, y0 = b.y, th0 = b.th, th1 = pose.th + TAU * Math.round((th0 - pose.th) / TAU);
-    return S.anim(dur, (k) => { b.x = lerp(x0, pose.x, k); b.y = lerp(y0, pose.y, k); b.th = lerp(th0, th1, k); }, ease.io, () => { b.settled = true; });
+  // a token that has just dropped into slot k falls the rest of the way under gravity (keeping its speed and spin),
+  // turns onto its resting side as it falls, rocks once or twice and stops, pinned (the engine's unstick would keep it
+  // rolling for ever). It starts the moment the token enters the slot, so there is no pause and no glide.
+  K.land = (S, b, pose) => {
+    const G = S.phys.G, sp = Math.max(0.2, S.phys.speed), x0 = b.x, y0 = b.y, th0 = b.th, vy = Math.min(0, b.vy || 0), w0 = b.w || 0;
+    b.pin = true; b.path = null;
+    const d = Math.max(0, y0 - pose.y), tf = (vy + Math.sqrt(vy * vy + 2 * G * d)) / G, Tf = Math.max(0.05, tf / sp), Tw = 0.42;
+    const th1 = pose.th + TAU * Math.round((th0 + w0 * tf * 0.5 - pose.th) / TAU);
+    const A = clamp((Math.abs(vy) + G * tf) * 0.012, 0.05, 0.2) * (w0 >= 0 ? 1 : -1);
+    return S.anim(Tf + Tw, (k) => {
+      const s = k * (Tf + Tw);
+      if (s < Tf) { const tau = s * sp, e = U.smooth(s / Tf); b.x = lerp(x0, pose.x, e); b.y = Math.max(pose.y, y0 + vy * tau - (G * tau * tau) / 2); b.th = lerp(th0 + w0 * tau, th1, e); }
+      else { const q = s - Tf; b.x = pose.x; b.y = pose.y; b.th = th1 + A * Math.exp(-q / 0.09) * Math.sin((TAU * q) / 0.17); }
+    }, ease.lin, () => { b.x = pose.x; b.y = pose.y; b.th = th1; b.vx = b.vy = b.w = 0; b.settled = true; });
   };
   // tokens resting in slots, rebuilt for an end state: [{ id, k, wn }] → bodies (pinned, landed)
   K.restTokens = (S, B, list) => list.map((o) => {
@@ -66,9 +75,19 @@ if (!AF.tokKit) AF.tokKit = (() => {
   // two level flap ends and never leave, so plans on a level board fail. This planner runs the token alone on a private
   // copy of the board whose flaps swing on their springs when hit (only the flaps in motion are integrated), a few rows
   // at a time with fresh randomness, keeping runs that head for the slot (as the engine's planner does). The token then
-  // replays its run exactly, and the real flaps get the same kicks at the same moments, so what you see is what was run.
-  // K.plan(S, B, src, k) → job { ready, failed, path, tries, release(body) }; the scene calls K.work(S) in update().
-  const TRIES = [{ sg: 0.6, leanMax: 0.35, budget: 300 }, { sg: 1.0, leanMax: 0.6, budget: 450 }, { sg: 1.6, leanMax: 1.0, budget: 600 }, { sg: 2.4, leanMax: 1.6, budget: 800 }];
+  // replays its run exactly, and the flaps it touched replay their recorded swing with it, so what you see is what was
+  // run (no ball passes through a flap or rests on thin air). Runs are thrown away if the token touches a side wall
+  // over the field (the walls are invisible there) or sits still for long (it would look stuck).
+  // K.plan(S, B, src, k, { maxStall }) → job { ready, failed, path, tries, release(body) }; the scene calls K.work(S)
+  // in update().
+  // tries, each leaning harder or searching wider; the last one (rare: a slot against a wall) may touch a wall rather
+  // than leave the token hanging at the top while the engine's planner takes over
+  const TRIES = [
+    { sg: 0.6, leanMax: 0.35, budget: 300 }, { sg: 1.0, leanMax: 0.6, budget: 450 }, { sg: 1.6, leanMax: 1.0, budget: 600, k: 8, kf: 20 },
+    { sg: 1.0, leanMax: 0.7, budget: 900, k: 10, kf: 28, vx: 0.15 }, { sg: 2.4, leanMax: 1.6, budget: 1000, k: 10, kf: 32, vx: -0.15 },
+    { sg: 0.8, leanMax: 0.5, budget: 1600, k: 12, kf: 40, vx: 0.25 }, { sg: 0.8, leanMax: 0.5, budget: 1600, k: 12, kf: 40, vx: -0.25 },
+    { sg: 1.6, leanMax: 1.2, budget: 1000, k: 10, kf: 32, walls: true },
+  ];
   const NOZ = [];
   K.world = (S, B) => {
     const M = S._kw || (S._kw = new Map());
@@ -77,7 +96,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
     const B2 = new AF.Board(P, Object.assign({}, B.o, { field: null }));
     const map = new Map(); B2._cols.forEach((c, i) => map.set(c, B._cols[i]));
     P.index();
-    W = { P, B2, map, act: [], steps: 0, prand: U.rng(U.hash(S.seed, 'kprand', S.boards.indexOf(B))) };
+    W = { P, B2, map, act: [], steps: 0, rej: { wall: 0, stall: 0 }, prand: U.rng(U.hash(S.seed, 'kprand', S.boards.indexOf(B))) };
     M.set(B, W);
     return W;
   };
@@ -107,22 +126,47 @@ if (!AF.tokKit) AF.tokKit = (() => {
     for (let i = 0; i < b.spins.length; i += 2) { const c = b.spins[i]; if (c.hinged) { c.w += b.spins[i + 1]; if (!c._ka) { c._ka = 1; A.push(c); } } }
     W.steps++;
   }
-  function runW(W, b, y1, maxN, h) {
-    const xy = [], evs = [];
+  function runW(W, b, y1, maxN, h, maxStall, walls) {
+    const xy = [], evs = [], fl = [], fo = [], WL = W.B2.walls, yS = W.B2.slotTop;
+    let still = 0;
     for (let i = 1; i <= maxN; i++) {
+      const px = b.x, py = b.y;
       stepW(W, b, h);
       xy.push(b.x, b.y, b.th);
-      for (let j = 0; j < b.hits.length; j += 3) evs.push({ i, c: W.map.get(b.hits[j]), vn: b.hits[j + 1], rn: b.hits[j + 2], dw: 0 });
+      for (let j = 0; j < b.hits.length; j += 3) {
+        if (!walls && (b.hits[j] === WL[0] || b.hits[j] === WL[1]) && b.y > yS) { W.rej.wall++; return null; }   // an invisible wall: no
+        evs.push({ i, c: W.map.get(b.hits[j]), vn: b.hits[j + 1], rn: b.hits[j + 2], dw: 0 });
+      }
       for (let j = 0; j < b.spins.length; j += 2) evs.push({ i, c: W.map.get(b.spins[j]), vn: 0, rn: 0, dw: b.spins[j + 1] });
+      // the flaps in motion near the token at this step (index, angle, spin), replayed onto the real flaps (only near it:
+      // flaps it hit earlier settle by themselves, so a later token passing them never fights over them)
+      fo.push(fl.length); for (const c of W.act) if (Math.abs(c.x - b.x) < 0.8 && Math.abs(c.y - b.y) < 0.8) fl.push(c.fi, c.a, c.w);
+      // sitting still (hardly moving or turning) for long looks stuck: no
+      if (Math.hypot(b.x - px, b.y - py) < 0.3 * h && Math.abs(b.w) < 1.5) { still += h; if (still > maxStall) { W.rej.stall++; return null; } } else still = 0;
       const hit = W.P.landed(b);
-      if (hit) return { b, xy, evs, hit };
-      if (b.y < y1) return { b, xy, evs, hit: null };
+      if (hit) return { b, xy, evs, fl, fo, hit };
+      if (b.y < y1) return { b, xy, evs, fl, fo, hit: null };
       if (b.y < W.P.killY) return null;
     }
     return null;
   }
+  // the real board's flaps follow the recorded swing while a planned token replays its run (a per-scene hook on this
+  // scene's own Phys: after the engine's replay step, the flaps the run had in motion take their recorded state)
+  function hook(phys) {
+    if (phys._khook) return;
+    phys._khook = true;
+    const base = AF.Phys.prototype.follow;
+    phys.follow = function (b, dt) {
+      const P = b.path; base.call(this, b, dt);
+      if (!P || !P.fo || !P.mf) return;
+      const f = b.pt / P.h, i = Math.min(P.n - 1, Math.floor(f)), u = Math.max(0, Math.min(1, f - i)) * P.h, F = P.mf, D = P.fd;
+      for (let j = P.fo[i], e = P.fo[i + 1]; j < e; j += 3) { const c = F[D[j]].c; c.a = D[j + 1] + D[j + 2] * u; c.w = D[j + 2]; }
+    };
+  }
   function* planGen(W, st, k, o) {
-    const B2 = W.B2, h = 0.006, cut = o.cut ?? 4 * B2.DY, KC = o.k ?? 6, KF = o.kf ?? 14, yL = B2.fieldBottom, maxN = Math.ceil((o.maxT ?? 7) / h), slow = o.slow ?? 0.12, tx = B2.binX(k);
+    const B2 = W.B2, h = 0.006, cut = o.cut ?? 4 * B2.DY, KC = o.k ?? 6, KF = o.kf ?? 14, yL = B2.fieldBottom, maxN = Math.ceil((o.maxT ?? 7) / h), slow = o.slow ?? 0.12;
+    // aim for the slot's middle, or a little inside it for a slot against a side (leaning at a wall only finds the wall)
+    const tx = B2.binX(k) + (k === 0 ? 0.12 : k === B2.nb - 1 ? -0.12 : 0) * B2.scale;
     let budget = o.budget;
     const x0 = st.x, y0 = st.y, aim = (y) => (y <= yL ? tx : tx + (x0 - tx) * Math.pow(clamp((y - yL) / Math.max(1e-6, y0 - yL)), 1.3));
     function* go(s, sn) {
@@ -131,7 +175,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
         budget--;
         restore(W, sn);
         const b = { ...s, hits: [], spins: [], rng: U.rng((W.prand() * 4294967296) >>> 0) };
-        const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
+        const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h, o.maxStall ?? 0.9, !!o.walls);
         yield;
         if (!r) continue;
         if (r.hit) { if (r.hit[1] === k) return [r]; continue; }
@@ -141,13 +185,20 @@ if (!AF.tokKit) AF.tokKit = (() => {
       for (const c of cands.slice(0, 4)) { if (budget <= 0) break; const rest = yield* go(c.r.b, c.sn); if (rest) return [c.r, ...rest]; }
       return null;
     }
-    const s0 = { ...st, st: 0, sg: o.sg, leanMax: o.leanMax, sy: 99, tx, path: null, landed: null, pin: false, assist: null, alive: true, _p: new Float32Array(2 * st.shape.N) };
+    const s0 = { ...st, vx: (st.vx || 0) + (o.vx || 0), st: 0, sg: o.sg, leanMax: o.leanMax, sy: 99, tx, path: null, landed: null, pin: false, assist: null, alive: true, _p: new Float32Array(2 * st.shape.N) };
     const segs = yield* go(s0, []);
     if (!segs) return null;
-    const xy = [st.x, st.y, st.th], evs = [];
-    for (const g of segs) { const base = xy.length / 3 - 1; for (const e of g.evs) evs.push({ ...e, i: e.i + base }); for (const v of g.xy) xy.push(v); }
+    const xy = [st.x, st.y, st.th], evs = [], fd = [], fo = [0];
+    for (const g of segs) {
+      const base = xy.length / 3 - 1, fb = fd.length;
+      for (const e of g.evs) evs.push({ ...e, i: e.i + base });
+      for (const v of g.xy) xy.push(v);
+      for (const v of g.fo) fo.push(fb + v);
+      for (const v of g.fl) fd.push(v);
+    }
+    fo.push(fd.length);
     const end = segs[segs.length - 1].b;
-    return { xy: new Float32Array(xy), n: xy.length / 3, stride: 3, h, evs, ev: 0, k, end: { vx: end.vx, vy: end.vy, w: end.w || 0 } };
+    return { xy: new Float32Array(xy), n: xy.length / 3, stride: 3, h, evs, ev: 0, k, fd: new Float32Array(fd), fo: Int32Array.from(fo), end: { vx: end.vx, vy: end.vy, w: end.w || 0 } };
   }
   const launch = (j) => {
     const b = j.body; if (!b || !b.alive || j.released) return;
@@ -159,6 +210,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
   };
   K.plan = (S, B, src, k, o = {}) => {
     const W = K.world(S, B);
+    hook(S.phys);
     const job = { k, ready: false, failed: false, path: null, body: null, released: false, tries: 0, gen: null, o, src, st: B.state(src), W, B };
     job.release = (body) => { job.body = body || job.body; if (job.body) job.body.pin = true; if (job.ready) launch(job); return job; };
     (S._kjobs || (S._kjobs = [])).push(job);
@@ -174,7 +226,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
       const s0 = W.steps, r = j.gen.next(); used += W.steps - s0 + 1;
       if (!r.done) continue;
       j.gen = null;
-      if (r.value) { j.path = r.value; j.ready = true; Q.shift(); if (j.body) launch(j); }
+      if (r.value) { j.path = r.value; j.path.mf = j.B.flaps; j.ready = true; Q.shift(); if (j.body) launch(j); }
       else if (j.tries >= TRIES.length) {
         // all tries failed (rare): the engine's planner (and its fallback steering) takes over
         Q.shift(); j.failed = true; j.ready = true;
@@ -189,9 +241,9 @@ const K = AF.tokKit;
 
 // ---- s1 ----
 const NT = ST.PROMPT.length;
-const PITCH = 1.2;                 // token columns in the close-up row
-const SC = 2.2;                    // ball size in the close-up (× the board's token radius)
-const ID_S = 0.36, NUM_S = 0.22, NUM_LH = 0.25, RING_S = 0.15, RING_OFF = 0.17;
+const PITCH = 1.5;                 // token columns in the close-up row (wide enough that neighbours' numbers never meet)
+const SC = 2.0;                    // ball size in the close-up (× the board's token radius)
+const ID_S = 0.36, NUM_S = 0.22, NUM_LH = 0.25, RING_S = 0.13, RING_GAP = 0.05, BALL_GAP = 0.7;
 // where the balls wait above the board (sentence order, roughly over the slots they will find)
 const LX = [-4.05, -3.1, -2.15, -1.2, -0.25, 0.7, 1.65, 2.6];
 const fmt = (v) => (v < 0 ? '-' : '+') + Math.abs(v).toFixed(2);
@@ -203,8 +255,8 @@ const T = {
   gap: 2.2,          // tokens split (gaps open)
   ids: 2.75,         // ids type on
   even: 3.9,         // tokens spread to columns; camera to the first token
-  seq0: 5.0, seqK: 0.9,          // first token: id → vector → bumps (close-up)
-  pan: 8.6, panD: 3.0,           // camera pans along the row …
+  seq0: 5.1, seqK: 0.9,          // first token: id → vector → bumps (close-up)
+  pan: 8.95, panD: 2.85,         // camera pans along the row …
   fast: 7.9, fastK: 0.42,        // … while the other seven form, quicker, each as the camera reaches it
   line: 12.1,        // pull back: board appears, balls line up, words back into the line
   look: 15.15,       // push in on the first ball
@@ -217,13 +269,67 @@ const SEC = 32;
 // one token's id → vector → ball sequence, from its start t0, time scale f (1 = close-up)
 function seq(t0, f) {
   return {
-    unfold: t0, unfoldS: 0.07 * f, unfoldD: 0.4 * f,      // the vector unfolds out of the id
-    circle: t0 + 0.6 * f, circleD: 0.5 * f,              // a circle is drawn on
-    fly: t0 + 1.6 * f, flyS: 0.2 * f, flyD: 0.45 * f, grow: 0.32 * f,   // numbers fly to their bumps, one by one
-    fill: t0 + 3.7 * f, fillD: 0.4 * f,                  // the ball fills
-    id: t0 + 3.85 * f, idD: 0.5 * f,                     // its id drops onto it
-    end: t0 + 4.35 * f,
+    unfold: t0, unfoldS: 0.07 * f, typeD: 0.14 * f,      // the vector is typed out under the id, row by row
+    circle: t0 + 0.65 * f, circleD: 0.5 * f,             // a circle is drawn on
+    fly: t0 + 1.45 * f, flyS: 0.27 * f, flyD: 0.25 * f, grow: 0.3 * f,   // numbers fly to their bumps, one at a time
+    fill: t0 + 3.85 * f, fillD: 0.35 * f,                // the ball fills (the numbers fade with it)
+    id: t0 + 4.2 * f, idD: 0.45 * f,                     // its id drops onto it
+    end: t0 + 4.65 * f,
   };
+}
+const SEQ_LEN = 4.65;
+
+// where one token's vector goes: the 8 numbers typed in a column under its id, a slot for each just beyond its bump on
+// the ball, and the order (and sideways bow) in which they fly there, one at a time, so that a flying number never
+// crosses one still in the column or one already in its slot, and stays inside its own column of the row
+const tbox = (str, x, y, size) => ({ x, y, hw: (AF.measure(str, 'mono', 400) * size) / 2, hh: size * 0.42 });
+const hits = (a, b, m = 0.025) => Math.abs(a.x - b.x) < a.hw + b.hw + m && Math.abs(a.y - b.y) < a.hh + b.hh + m;
+const BOWS = [0, 0.14, -0.14, 0.28, -0.28, 0.42, -0.42];
+function vecLayout(tok, cx, yCol, yBall) {
+  const sh = tok.shape, co = Math.cos(tok.th), si = Math.sin(tok.th), N = sh.N, lim = PITCH / 2 - 0.03;
+  const rows = tok.vecS.map((str, k) => tbox(str, cx, yCol - k * NUM_LH, NUM_S));
+  const slots = tok.vecS.map((str, k) => {
+    const ph = sh.phi(k), j = ((Math.round((ph / TAU) * N) % N) + N) % N, ang = ph + tok.th, dx = Math.cos(ang), dy = Math.sin(ang);
+    const bx = sh.xs[2 * j] * SC, by = sh.xs[2 * j + 1] * SC, tx = cx + bx * co - by * si, ty = yBall + bx * si + by * co;
+    const L = { k, str, dx, dy, tx, ty, size: RING_S, r: 0 };
+    L.set = () => { const b = tbox(str, 0, 0, L.size); L.hw = b.hw; L.hh = b.hh; const d = RING_GAP + L.r + L.hw * Math.abs(dx) + L.hh * Math.abs(dy); L.x = tx + dx * d; L.y = ty + dy * d; };
+    L.set();
+    return L;
+  });
+  // slots never overlap: push overlapping pairs apart along their rays; a slot that would reach a neighbour's column
+  // gets a smaller size instead
+  for (let it = 0; it < 80; it++) {
+    let moved = false;
+    for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++) if (hits(slots[a], slots[b], 0.03)) { slots[a].r += 0.01; slots[b].r += 0.01; slots[a].set(); slots[b].set(); moved = true; }
+    for (const L of slots) while (Math.abs(L.x - cx) + L.hw > lim && L.size > 0.085) { L.size -= 0.005; L.set(); moved = true; }
+    if (!moved) break;
+  }
+  const used = new Array(8).fill(false), order = [], bow = new Array(8).fill(0), placed = [];
+  const pathOK = (k, bw) => {
+    const r0 = rows[k], L = slots[k];
+    for (let q = 0; q <= 16; q++) {
+      const e = ease.io(q / 16), b = tbox(L.str, lerp(r0.x, L.x, e) + Math.sin(e * Math.PI) * bw, lerp(r0.y, L.y, e), lerp(NUM_S, L.size, e));
+      if (Math.abs(b.x - cx) + b.hw > lim) return false;
+      for (let j = 0; j < 8; j++) if (!used[j] && j !== k && hits(b, rows[j])) return false;
+      for (const p of placed) if (hits(b, p)) return false;
+    }
+    return true;
+  };
+  let tries = 0;
+  const dfs = () => {
+    if (order.length === 8) return true;
+    if (++tries > 6000) return false;
+    for (let k = 7; k >= 0; k--) if (!used[k]) for (const bw of BOWS) if (pathOK(k, bw)) {
+      used[k] = true; order.push(k); bow[k] = bw; placed.push(slots[k]);
+      if (dfs()) return true;
+      used[k] = false; order.pop(); placed.pop();
+    }
+    return false;
+  };
+  const ok = dfs();
+  const idx = new Array(8);
+  (ok ? order : [7, 6, 5, 4, 3, 2, 1, 0]).forEach((k, n) => { idx[k] = n; });
+  return { rows, slots, bow, idx, ok };   // (ok false: never seen; the numbers then fade across instead of flying)
 }
 
 // a lumpy outline (shape in body frame) stroked at (x, y), angle th, scale sc
@@ -251,7 +357,7 @@ AF.ends.s1 = (S) => {
   return { B, L, toks };
 };
 
-AF.scene({
+const DEF = AF.scene({
   id: 's1', title: 'Tokens', sec: SEC, order: 1,
   enter(S) {
     const B = (S.B = K.board(S, { field: AF.FIELD.level }));
@@ -262,7 +368,7 @@ AF.scene({
     L.add(ST.GIBBERISH, { hidden: true, style: 'normal' });   // their places are kept, so the question never moves
     L.snap();
     const yW = (S.yW = L.pos(0, true).baseline);
-    const yId = (S.yId = yW - 0.56), yCol = (S.yCol = yId - 0.42), yBall = (S.yBall = yCol - 7 * NUM_LH - 0.62);
+    const yId = (S.yId = yW - 0.56), yCol = (S.yCol = yId - 0.42), yBall = (S.yBall = yCol - 7 * NUM_LH - BALL_GAP);
 
     // camera: the view in which the question, at line size, sits exactly on its pixels in the chat picture
     const R = S.R, cr = S.chat.rect(), CL = AF.chat.layout();
@@ -283,17 +389,22 @@ AF.scene({
 
     // the tokens: bodies from the start (pinned, invisible until their outline fills)
     S.toks = ST.PROMPT.map((p, i) => {
-      const tok = S.token({ id: p.id, x: colX[i], y: yBall, th: S.rand(0, TAU), R: B.tokenR, pin: true, alpha: 0, scale: SC, idAlpha: 0 });
+      // turned so that bump 0 (the last number to fly: the column empties from the bottom) points up: the numbers then
+      // fill the ring round from beside the top, and each flies a clear chord through the empty middle
+      // (the nearest such angle whose flights the layout can make crossing-free)
+      const tok = S.token({ id: p.id, x: colX[i], y: yBall, th: Math.PI / 2 - AF.tokOff(p.id), R: B.tokenR, pin: true, alpha: 0, scale: SC, idAlpha: 0 });
       tok.wn = i;
       tok.vecS = tok.vec.map(fmt);
       tok.grow = new Float32Array(8);
+      const th0 = tok.th;
+      for (const d of [0, 0.07, -0.07, 0.14, -0.14, 0.21, -0.21, 0.3, -0.3, 0.4, -0.4]) { tok.th = th0 + d; tok.vl = vecLayout(tok, colX[i], yCol, yBall); if (tok.vl.ok) break; }
       return tok;
     });
 
     // every fall is planned from the start, from the lineup (nothing touches the level flaps before the drops, so the
     // plans hold); the work is spread over the first seconds
     const LY = K.lineupY(B);
-    S.jobs = S.toks.map((tok, i) => K.plan(S, B, { kind: 1, tok: tok.tok, x: LX[i], y: LY, th: tok.th, R: B.tokenR }, B.slotOf(ST.GIBBERISH[i])));
+    S.jobs = S.toks.map((tok, i) => K.plan(S, B, { kind: 1, tok: tok.tok, x: LX[i], y: LY, th: tok.th, R: B.tokenR }, B.slotOf(ST.GIBBERISH[i]), { maxStall: i === 0 ? 0.6 : 0.9 }));   // (the first, seen close in slow motion, must never look stuck)
 
     // 1. the chat dissolves; the question's words stay and take the warm glow
     S.at(T.fade, () => {
@@ -312,11 +423,12 @@ AF.scene({
     // (on a wide screen the close-up shows several columns: keep the row's ends near the screen's edges)
     const cuTop = yW + 0.6, cuBot = yBall - 0.95, cuH = cuTop - cuBot, cuHalfW = Math.max(cuH, 3.0 / S.cam.aspect) * S.cam.aspect / 2;
     const CU = (x) => ({ x, y: (cuTop + cuBot) / 2, w: 3.0, h: cuH });
-    const px0 = Math.max(colX[0], B.left - 0.5 + cuHalfW), px1 = Math.max(px0, Math.min(colX[NT - 1], B.right + 0.5 - cuHalfW));
+    const wide = cuHalfW > PITCH, rowL = colX[0] - PITCH / 2, rowR = colX[NT - 1] + PITCH / 2;
+    const px0 = wide ? Math.max(colX[0], rowL - 0.2 + cuHalfW) : colX[0], px1 = Math.max(px0, wide ? Math.min(colX[NT - 1], rowR + 0.2 - cuHalfW) : colX[NT - 1]);
     S.at(T.even, () => S.cam.to(CU(px0), 1.7, ease.io));
     S.at(T.pan, () => S.cam.to(CU(px1), T.panD, ease.sine));
     // each of the other tokens starts as the pan brings it to the middle of the view (its bumps grow there)
-    const fk = T.fastK, len = 4.35 * fk, lead = 1.3;
+    const fk = T.fastK, len = SEQ_LEN * fk, lead = 1.3;
     S.seq = [seq(T.seq0, T.seqK)];
     for (let i = 1, t0 = 0; i < NT; i++) {
       const p = px1 - px0 < 0.05 ? (i - 1) / (NT - 2) : clamp((colX[i] - px0) / (px1 - px0));
@@ -352,7 +464,7 @@ AF.scene({
       if (b.wn === undefined || b.wrote) return;
       b.wrote = true;
       L.text(n0 + b.wn, B.labels[k].t).reveal(n0 + b.wn, { from: { x: B.binX(k), y: B.bottom + 1 } });
-      S.later(0.3, () => K.settle(S, b, K.restPose(B, b.tok, k), 0.5));
+      K.land(S, b, K.restPose(B, b.tok, k));
     };
   },
   update(S, t, dt) {
@@ -395,7 +507,7 @@ AF.scene({
       const kc = clamp((t - q.circle) / q.circleD), fill = clamp((t - q.fill) / q.fillD);
       if (kc > 0 && fill < 1) {
         const g = tok.grow; let any = false;
-        for (let k = 0; k < 8; k++) { g[k] = ease.out(clamp((t - (q.fly + k * q.flyS + q.flyD)) / q.grow)); if (g[k] > 0) any = true; }
+        for (let k = 0; k < 8; k++) { g[k] = ease.out(clamp((t - (q.fly + tok.vl.idx[k] * q.flyS + q.flyD)) / q.grow)); if (g[k] > 0) any = true; }
         const oa = (1 - ease.io(fill)) * 0.95;
         if (!any) {
           const c = R.ctx, r = tok.shape.R * SC * ppu, a0 = -Math.PI / 2 - tok.th;
@@ -405,26 +517,27 @@ AF.scene({
           strokeShape(R, tok.x, tok.y, tok.th, sh, SC, { alpha: oa, px: lw, color: AF.COL.text });
         }
       }
-      // the vector: unfolds out of the id, then each number flies to its bump and stays beside it until the ball fills
+      // the vector: typed out row by row under the id; then the numbers fly, one at a time and never across another,
+      // each to the spot beyond its bump, which grows under it; they stay there until the ball fills
       if (t >= q.unfold && fill < 1) {
-        const ringA = 1 - ease.io(fill), sh = tok.shape;
+        const vl = tok.vl, ringA = 1 - ease.io(fill);
         for (let k = 0; k < 8; k++) {
-          const ka = clamp((t - (q.unfold + k * q.unfoldS)) / q.unfoldD); if (ka <= 0) continue;
-          const cx = wp.x, cy = lerp(S.yId, S.yCol - k * NUM_LH, ease.out(ka));
-          const kf = clamp((t - (q.fly + k * q.flyS)) / q.flyD);
-          let x = cx, y = cy, size = NUM_S, a = ka, col = AF.COL.text, glow = 0.2;
-          if (kf > 0) {
-            // the bump's tip (final shape vertex nearest bump k's angle), and a spot just beyond it
-            const ph = sh.phi(k), j = ((Math.round((ph / TAU) * sh.N) % sh.N) + sh.N) % sh.N, ang = ph + tok.th;
-            const bx = sh.xs[2 * j] * SC, by = sh.xs[2 * j + 1] * SC, co = Math.cos(tok.th), si = Math.sin(tok.th);
-            const tx = tok.x + bx * co - by * si + Math.cos(ang) * RING_OFF * (SC / 2.2), ty = tok.y + bx * si + by * co + Math.sin(ang) * RING_OFF * (SC / 2.2);
-            const e = ease.io(kf);
-            x = lerp(cx, tx, e) + Math.sin(e * Math.PI) * 0.12 * Math.sign(tx - cx || 1); y = lerp(cy, ty, e);
-            size = lerp(NUM_S, RING_S, e); a = kf < 1 ? 1 : ringA * (0.55 + 0.45 * (1 - tok.grow[k]));
-            glow = 0.2 + 0.8 * Math.sin(clamp(kf) * Math.PI * 0.5) * (1 - tok.grow[k]);
-            if (tok.grow[k] > 0 && tok.grow[k] < 1) R.glow(lerp(tok.x, tx, 0.82), lerp(tok.y, ty, 0.82), 0.22 * (SC / 2.2), { alpha: 0.5 * Math.sin(tok.grow[k] * Math.PI) });
+          const kt = (t - (q.unfold + k * q.unfoldS)) / q.typeD; if (kt <= 0) continue;
+          const r0 = vl.rows[k], Ls = vl.slots[k], g = tok.grow[k], kf = clamp((t - (q.fly + vl.idx[k] * q.flyS)) / q.flyD);
+          if (kf <= 0) {   // in the column, typed on like a terminal
+            const str = tok.vecS[k].slice(0, Math.max(1, Math.ceil(clamp(kt) * tok.vecS[k].length)));
+            R.text(str, r0.x - r0.hw + (AF.measure(str, 'mono', 400) * NUM_S) / 2, r0.y, { size: NUM_S, font: 'mono', align: 'center', base: 'middle', color: AF.COL.text, glow: kt < 1 ? 0.7 : 0.2 });
+            continue;
           }
-          R.text(tok.vecS[k], x, y, { size, font: 'mono', align: 'center', base: 'middle', color: col, alpha: a, glow });
+          if (!vl.ok) {   // (fallback, never seen: fade across instead of flying)
+            if (kf < 1) R.text(tok.vecS[k], r0.x, r0.y, { size: NUM_S, font: 'mono', align: 'center', base: 'middle', color: AF.COL.text, alpha: 1 - kf });
+            R.text(tok.vecS[k], Ls.x, Ls.y, { size: Ls.size, font: 'mono', align: 'center', base: 'middle', color: AF.COL.text, alpha: kf * ringA });
+            continue;
+          }
+          const e = ease.io(kf), x = lerp(r0.x, Ls.x, e) + Math.sin(e * Math.PI) * vl.bow[k], y = lerp(r0.y, Ls.y, e);
+          const a = kf < 1 ? 1 : ringA * (0.6 + 0.4 * (1 - g)), glow = kf < 1 ? 1 : 0.2 + 0.8 * (1 - g);
+          if (g > 0 && g < 1) R.glow(Ls.tx, Ls.ty, 0.2 * (SC / 2.2), { alpha: 0.5 * Math.sin(g * Math.PI) });
+          R.text(tok.vecS[k], x, y, { size: lerp(NUM_S, Ls.size, e), font: 'mono', align: 'center', base: 'middle', color: AF.COL.text, alpha: a, glow });
         }
       }
     }
@@ -433,4 +546,5 @@ AF.scene({
     if (ul > 0.01) for (let i = 0; i < NT; i++) { const p = L.pos(i); R.line(p.left - 0.02, S.yW - 0.12, p.left + p.w + 0.02, S.yW - 0.12, { color: AF.COL.mute, px: 1.2, alpha: 0.7 * ul }); }
   },
 });
+DEF.vecLayout = vecLayout;   // (for the headless overlap check)
 })();

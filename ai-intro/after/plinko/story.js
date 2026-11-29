@@ -17,6 +17,8 @@ const SLOTS = ['river', 'It', 'glass', 'the', 'seven', 'guesses', 'blue', 'next'
 
 // s1: untrained, the balls land wherever physics takes them: whatever slots they hit is the "answer" (no plan)
 // s3: trained, the same 8 tokens fall and land on a natural sentence
+// s1's landings are planned onto these slots so the "random" answer is the same every run (and s2 can pick up from it)
+const GIBBERISH = ['glass', 'seven', 'the', 'under', 'river', '.', 'blue', 'open'];
 const ANSWER = ['It', 'guesses', 'the', 'next', 'word', 'from', 'text', '.'];
 
 // s4 reasoning: each pass is written after the prompt. Pass 1 grey (a draft), later passes lit, changed words green.
@@ -110,5 +112,5 @@ const LINE = { dy: 2.3, size: 0.5, maxW: 9.6 };
 // the standard whole-board view (board + line above it), as a camera target for a board B:
 // { x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 }
 
-AF.STORY = { BOARD, LINE, PROMPT, SLOTS, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
+AF.STORY = { BOARD, LINE, PROMPT, SLOTS, GIBBERISH, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
 })();

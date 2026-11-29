@@ -10,10 +10,10 @@ const AF = window.AF, U = AF.util, ST = AF.STORY, COL = AF.COL;
 const { clamp, lerp, ease } = U;
 
 // ===================== extra copy (not in story.js) =====================
-// slot labels for s6–s8: words of the conversation (all appear in AF.STORY.TURNS). s8's streams run into
-// 'brick', 'base' and 'skin', the words its fatigued answers repeat.
+// slot labels for s6–s8: words of the conversation (all appear in AF.STORY.TURNS). 'brick' and 'base', the words s8's
+// fatigued answers repeat, sit side by side at the board's centre, where s8's converged field funnels everything.
 const COPY = {
-  slots: ['light', 'garden', 'the', 'reading', 'brick', 'street', 'room', 'and', 'base', 'kids', 'tall', 'hall', 'a', 'skin', 'cafe', '.'],
+  slots: ['light', 'garden', 'the', 'reading', 'street', 'room', 'and', 'brick', 'base', 'kids', 'tall', 'hall', 'a', 'skin', 'cafe', '.'],
   tokens: 'tokens',          // the token counter by the column: "253 tokens"
   limit: 'CONTEXT LIMIT',    // s7: the mark the wall of text has reached
 };
@@ -24,6 +24,8 @@ CTX.COPY = COPY;
 CTX.SLOTS = COPY.slots;
 // the conversation's slightly drifted field (s6's end, s7): the trained field plus a small, patchy turn
 CTX.DRIFT = AF.FIELD.add(AF.FIELD.trained, AF.FIELD.noise(606, { amp: 0.17, lmin: 1.3, lmax: 3.4 }));
+// the model's default pattern after s8's reset: the trained field's broad shape with a finer, both-colour texture
+CTX.FRESH = AF.FIELD.add(AF.FIELD.scale(AF.FIELD.trained, 0.42), AF.FIELD.noise(4242, { amp: 0.74, waves: 22, lmin: 1.1, lmax: 2.4 }));
 CTX.USER_RAIN = '#97a3bd';
 CTX.AI_RAIN = COL.rain;
 // a word's token count (a rough BPE estimate: long words split, punctuation is its own token)
@@ -261,8 +263,14 @@ CTX.adopt = (S, B) => {
     if (K.ghost && !K.ghosts.has(c)) K.ghosts.set(c, c.rest);
     c.rest = clamp(c.rest - Math.sign(rn) * K.nudge * clamp(vn / 2.2, 0.45, 1), -AF.TILT, AF.TILT);
   };
-  B.onLand = (b, k) => { for (const f of K.onLand) f(b, k); for (const W of K.writers) if (b.round !== undefined && b.round === W.round) { W.landed++; W.lastK = k; if (W.t0 === null) W.t0 = S.t; } };
+  B.onLand = (b, k) => CTX.landed(S, b, k);
   return B;
+};
+// a ball has reached its slot (counted once: the engine's slot callback, or touching a pile above the slot's top)
+CTX.landed = (S, b, k) => {
+  const K = S.kit; if (b._counted) return; b._counted = true;
+  for (const f of K.onLand) f(b, k);
+  for (const W of K.writers) if (b.round !== undefined && b.round === W.round) { W.landed++; W.lastK = k; if (W.t0 === null) W.t0 = S.t; }
 };
 // the standard story board for these scenes
 CTX.board = (S, field = CTX.DRIFT, slots = CTX.SLOTS) => {
@@ -294,9 +302,10 @@ CTX.dropWord = (S, w, o = {}) => {
     const sx = w.x + (w.ww * (q + 0.5)) / w.tok, sy = w.y + s * 0.32;
     const ey = B.spawnY + S.rand(-0.15, 0.3);
     let ex, cx, cy, dur, fall;
-    if (col.p) { ex = clamp(sx + S.rand(-0.12, 0.12), B.left + 0.22, B.right - 0.22); cx = (sx + ex) / 2; cy = (sy + ey) / 2; dur = 0.3 + 0.05 * Math.abs(sy - ey); fall = true; }
+    const tx = o.toX ? o.toX(w, q) : null;
+    if (col.p) { ex = clamp(tx ?? sx + S.rand(-0.12, 0.12), B.left + 0.22, B.right - 0.22); cx = (sx + ex) / 2; cy = (sy + ey) / 2; dur = 0.3 + 0.05 * Math.hypot(sy - ey, ex - sx); fall = true; }
     else {
-      ex = B.left + 0.3 + clamp((sx - col.x0) / col.w) * (B.W - 0.6) + S.rand(-0.2, 0.2); ex = clamp(ex, B.left + 0.22, B.right - 0.22);
+      ex = tx ?? B.left + 0.3 + clamp((sx - col.x0) / col.w) * (B.W - 0.6) + S.rand(-0.2, 0.2); ex = clamp(ex, B.left + 0.22, B.right - 0.22);
       // a low toss: the arc's control point stays under the top of the frame
       cx = (sx + ex) / 2; cy = Math.min(B.top + 1.35, Math.max(sy, ey) + 0.9); dur = 0.62 + 0.025 * Math.hypot(ex - sx, ey - sy); fall = false;
     }
@@ -326,23 +335,44 @@ CTX.crumble = (S, w, o = {}) => {
   }
   w.gone = true; w.fadeT = 0; w.fade = 0;
 };
-// slot piles (s8): balls that land stay as dots stacked in their slot (kept here, not in the physics, so they're cheap)
+// slot piles (s8): a ball that reaches the top of its slot's pile becomes a dot there (kept here, not in the physics,
+// so they're cheap). Slots in o.heap overflow: once full, the pile spills over the dividers as a mound.
 CTX.piles = (S, B, o = {}) => {
-  const K = S.kit;
-  K.piles = { B, n: new Array(B.nb).fill(0), dots: [], cap: o.cap ?? 44, r: o.r ?? B.rainR * 1.05, alpha: 1 };
+  const K = S.kit, r = o.r ?? B.rainR * 1.05;
+  const per = Math.max(2, Math.floor((B.bw - 0.04) / (2 * r))), rowsIn = Math.max(1, Math.floor((B.slotH - 0.06) / (1.78 * r)));
+  const heapW = [per + 4, per + 2, per + 1, per, per - 1, Math.max(1, per - 2)].filter((w) => w > 0);
+  K.piles = { B, r, per, rowsIn, capIn: per * rowsIn, heap: new Set(o.heap || []), heapW, n: new Array(B.nb).fill(0), dots: [], old: [], oldA: 1, alpha: 1 };
   return K.piles;
 };
+CTX.pileCap = (P, k) => P.capIn + (P.heap.has(k) ? P.heapW.reduce((a, w) => a + w, 0) : 0);
+// where dot i of slot k sits: rows in the slot, then the mound's rows above the slot's top (narrowing upward)
+CTX.pilePos = (P, k, i) => {
+  const B = P.B, r = P.r, per = P.per;
+  if (i < P.capIn) {
+    const row = Math.floor(i / per), c = i % per, x0 = B.left + k * B.bw + (B.bw - per * 2 * r) / 2 + r + (row % 2 ? r * 0.5 : 0);
+    return { x: Math.min(B.left + (k + 1) * B.bw - r - 0.01, x0 + c * 2 * r), y: B.bottom + r + 0.02 + row * r * 1.78 };
+  }
+  let j = i - P.capIn, h = 0;
+  while (h < P.heapW.length - 1 && j >= P.heapW[h]) { j -= P.heapW[h]; h++; }
+  const w = P.heapW[h];
+  return { x: B.binX(k) + (j - (w - 1) / 2) * 2 * r + (h % 2 ? r * 0.5 : 0), y: B.bottom + r + 0.02 + (P.rowsIn + h) * r * 1.78 };
+};
+CTX.pileTop = (P, k) => (P.n[k] ? CTX.pilePos(P, k, P.n[k] - 1).y + P.r : P.B.bottom);
 CTX.pileAdd = (S, k, b) => {
+  const P = S.kit.piles; if (!P) return false;
+  if (P.n[k] >= CTX.pileCap(P, k)) return false;
+  const p = CTX.pilePos(P, k, P.n[k]++);
+  P.dots.push({ k, x: b ? b.x : p.x, y: b ? b.y : p.y, tx: p.x, ty: p.y, color: (b && b.color) || COL.rain, t: b ? 0 : 1 });
+  return true;
+};
+// the piles go cold (a new chat): they stay as dim grey remnants (fade them with P.oldA); new dots start from the floor
+CTX.pileCool = (S, color = '#5a6270') => {
   const P = S.kit.piles; if (!P) return;
-  const B = P.B, i = P.n[k]; if (i >= P.cap) return;
-  P.n[k]++;
-  const r = P.r, per = Math.max(2, Math.floor((B.bw - 0.04) / (2 * r))), row = Math.floor(i / per), colI = i % per;
-  const x0 = B.left + k * B.bw + (B.bw - per * 2 * r) / 2 + r + (row % 2 ? r * 0.5 : 0);
-  const tx = Math.min(B.left + (k + 1) * B.bw - r - 0.01, x0 + colI * 2 * r), ty = B.bottom + r + 0.02 + row * r * 1.78;
-  P.dots.push({ k, x: b ? b.x : tx, y: b ? b.y : ty + 1, tx, ty, color: (b && b.color) || COL.rain, t: 0 });
+  for (const d of P.dots) { d.color = color; d.x = d.tx; d.y = d.ty; d.t = 1; P.old.push(d); }
+  P.dots = []; P.n.fill(0); P.oldA = 1;
 };
 // pile dots for given counts at once (used by AF.ends rebuilds)
-CTX.pileFill = (S, counts, color) => { counts.forEach((n, k) => { for (let i = 0; i < n; i++) CTX.pileAdd(S, k, null); }); const P = S.kit.piles; for (const d of P.dots) { d.x = d.tx; d.y = d.ty; d.t = 1; if (color) d.color = color; } };
+CTX.pileFill = (S, counts, color) => { counts.forEach((n, k) => { for (let i = 0; i < n; i++) CTX.pileAdd(S, k, null); }); const P = S.kit.piles; for (const d of P.dots) if (color) d.color = color; };
 
 // ---------- per step ----------
 CTX.update = (S, dt) => {
@@ -369,26 +399,38 @@ CTX.update = (S, dt) => {
   if (K.fliers.length) {
     for (const f of K.fliers) {
       f.t += dt; if (f.t < 0) continue;
-      const k = clamp(f.t / f.dur), e = f.fall ? k * k : ease.sine(k), m = 1 - e;
+      // a drop starts from rest and speeds up (k²); a toss starts gently and keeps its speed to the end (never a stop)
+      const k = clamp(f.t / f.dur), e = f.fall ? k * k : 0.4 * k + 0.6 * k * k, m = 1 - e;
       f.x = m * m * f.x0 + 2 * m * e * f.cx + e * e * f.x1; f.y = m * m * f.y0 + 2 * m * e * f.cy + e * e * f.y1;
       if (k >= 1) {
         f.dead = true;
-        const b = S.phys.ball({ x: f.x1, y: f.y1, vx: S.rand(-0.25, 0.25), vy: -1.2, r: f.r, color: f.color, bornT: S.t, ...f.ball });
+        // the ball carries on at the flier's arrival velocity (world units per second → physics units), so no hitch
+        const de = (f.fall ? 2 : 1.6) / f.dur / S.phys.speed;
+        let vx = 2 * (f.x1 - f.cx) * de, vy = 2 * (f.y1 - f.cy) * de; const vm = Math.hypot(vx, vy); if (vm > 7) { vx *= 7 / vm; vy *= 7 / vm; }
+        const b = S.phys.ball({ x: f.x1, y: f.y1, vx: vx + S.rand(-0.15, 0.15), vy: Math.min(vy, -0.4), r: f.r, color: f.color, bornT: S.t, ...f.ball });
         if (f.done) f.done(b);
       }
     }
     K.fliers = K.fliers.filter((f) => !f.dead);
   }
-  // the odd ball caught in a cup of two flaps: a nudge after a while, and gone if it's still there
+  // the odd ball that comes to rest on a flap short of the slots shrinks away quietly (never a sudden kick)
   K.watch = (K.watch || 0) + dt;
-  if (K.watch > 0.25) {
+  if (K.watch > 0.4) {
     K.watch = 0;
     for (const b of S.phys.balls) {
-      if (b.bornT === undefined || b.landed || !b.alive) continue;
-      const age = S.t - b.bornT;
-      if (age > 6) b.alive = false;
-      else if (age > 3.6 && !b._kicked) { b._kicked = true; b.tx = null; b.sg = 0; b.steer = 0; b.vx += S.rand(-1.6, 1.6); b.vy += 1.4; }
+      if (b.bornT === undefined || b.landed || b._counted || !b.alive || b.fadeOut) continue;
+      const moved = b._wx === undefined ? 1 : Math.hypot(b.x - b._wx, b.y - b._wy);
+      if ((moved < 0.16 && S.t - b.bornT > 1.2) || S.t - b.bornT > 10) b.fadeOut = true;
+      b._wx = b.x; b._wy = b.y;
     }
+  }
+  for (const b of S.phys.balls) if (b.fadeOut && b.alive) { b.scale = (b.scale ?? 1) - dt * 2.8; if (b.scale <= 0.08) b.alive = false; }
+  // piles: a ball that touches the top of its slot's pile becomes the next dot of it
+  const P = K.piles;
+  if (P) for (const b of S.phys.balls) {
+    if (!b.pile || !b.alive || b.fadeOut || b.y > P.B.slotTop + 1.3 || b.x < P.B.left || b.x > P.B.right) continue;
+    const k = P.B.binOf(b.x);
+    if (b.y - b.r <= CTX.pileTop(P, k) + 0.01) { CTX.landed(S, b, k); if (!CTX.pileAdd(S, k, b)) b.fadeOut = true; else b.alive = false; }
   }
   // writers
   for (const W of K.writers) {
@@ -430,13 +472,20 @@ CTX.update = (S, dt) => {
 CTX.under = (S, R) => {
   const K = S.kit; if (!K) return;
   const c = R.ctx, ppu = R.ppu;
-  // piles
-  if (K.piles && K.piles.dots.length && K.piles.alpha > 0.01) {
-    const P = K.piles, groups = new Map();
-    for (const d of P.dots) { let g = groups.get(d.color); if (!g) groups.set(d.color, (g = [])); g.push(d); }
-    c.save(); c.globalAlpha = 0.72 * P.alpha;
-    groups.forEach((g, color) => { c.fillStyle = color; c.beginPath(); for (const d of g) { const sx = R.X(d.x), sy = R.Y(d.y), r = Math.max(0.8, P.r * ppu * 0.92); c.moveTo(sx + r, sy); c.arc(sx, sy, r, 0, U.TAU); } c.fill(); });
-    c.restore();
+  // piles: the cold remnants of an old chat, then the live ones
+  const P = K.piles;
+  if (P) {
+    const r = Math.max(0.8, P.r * ppu * 0.92);
+    const layer = (dots, a) => {
+      if (!dots.length || a < 0.01) return;
+      const groups = new Map();
+      for (const d of dots) { let g = groups.get(d.color); if (!g) groups.set(d.color, (g = [])); g.push(d); }
+      c.save(); c.globalAlpha = a;
+      groups.forEach((g, color) => { c.fillStyle = color; c.beginPath(); for (const d of g) { const sx = R.X(d.x), sy = R.Y(d.y); c.moveTo(sx + r, sy); c.arc(sx, sy, r, 0, U.TAU); } c.fill(); });
+      c.restore();
+    };
+    layer(P.old, 0.6 * P.oldA);
+    layer(P.dots, 0.78 * P.alpha);
   }
 };
 

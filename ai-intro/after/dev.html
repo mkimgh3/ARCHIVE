@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Plinko Dev</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+<style>
+  /* plinko only, for building scenes: ?s=s3&t=12 starts s3 at 12 s; → / space / tap next scene, ← previous,
+     p pause, r restart, . step one frame (paused); ?seed=N, ?hud=0, ?scenes=s0-test.js,s1-tokens.js */
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: manipulation; }
+  #hud { position: fixed; left: 10px; top: 8px; z-index: 10; pointer-events: none; white-space: pre;
+    font: 17px/1.05 "VT323", "Lucida Console", monospace; color: #c4b7a4;
+    text-shadow: 0 0 0.2em rgba(255, 214, 160, 0.45); }
+  #hud b { font-weight: 400; color: #fff4e4; }
+  body.nohud #hud { display: none; }
+  #tap { position: fixed; inset: 0; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="tap"></div>
+<script src="plinko/chat.js"></script>
+<script src="plinko/story.js"></script>
+<script src="plinko/core.js"></script>
+<script src="plinko/render.js"></script>
+<script src="plinko/stage.js"></script>
+<script>
+(() => {
+'use strict';
+const Q = new URLSearchParams(location.search);
+const FALLBACK = ['s0-test.js', 's1-tokens.js', 's2-training.js', 's3-inference.js', 's4-reasoning.js', 's5-agentic.js', 's6-context.js', 's7-compaction.js', 's8-fatigue.js'];
+if (Q.get('hud') === '0') document.body.classList.add('nohud');
+AF.stage.seed = +(Q.get('seed') || 1);
+
+// which scene files exist: the dev server's directory listing if there is one, else a fixed list (missing ones skipped)
+async function sceneFiles() {
+  if (Q.get('scenes')) return Q.get('scenes').split(',').map((s) => s.trim()).filter(Boolean);
+  try {
+    const r = await fetch('plinko/scenes/', { cache: 'no-store' });
+    if (r.ok) {
+      const html = await r.text();
+      const list = [...new Set([...html.matchAll(/href="([^"?#/]+\.js)"/g)].map((m) => decodeURIComponent(m[1])))].filter((f) => /^s\d/.test(f));
+      if (list.length) return list.sort();
+    }
+  } catch (e) { /* no listing */ }
+  return FALLBACK;
+}
+function load(src) {
+  return new Promise((res) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(true); s.onerror = () => res(false); document.head.appendChild(s); });
+}
+
+const st = { id: null, t: 0, playing: true, fps: 60, last: 0, frames: 0, ms: 0 };
+const ids = () => AF.SCENES.map((d) => d.id);
+function go(id, t = 0) {
+  if (!AF.sceneById(id)) { console.warn('dev: no scene', id); return; }
+  st.id = id; st.t = t;
+  AF.stage.go(id, t);
+  hud();
+}
+function nextScene(d) { const L = ids(); if (!L.length) return; const i = Math.max(0, L.indexOf(st.id)); go(L[(i + d + L.length) % L.length], 0); }
+function frame(dt, render = true) {
+  if (!st.id) return;
+  const t0 = performance.now();
+  AF.frame({ active: st.id, t: st.t, dt, time: st.t, render });
+  st.ms = st.ms * 0.9 + (performance.now() - t0) * 0.1;
+}
+function hud() {
+  const el = document.getElementById('hud'); if (!el || document.body.classList.contains('nohud')) return;
+  const d = AF.sceneById(st.id), S = AF.stage.S, s = AF.stage.stats;
+  el.innerHTML = `<b>${st.id || '-'}</b> ${d ? d.title || '' : ''}${st.playing ? '' : '  [paused]'}\n` +
+    `t ${st.t.toFixed(2)} / ${d ? d.sec : 0}   ${st.fps.toFixed(0)} fps   ${st.ms.toFixed(1)} ms\n` +
+    `balls ${s.balls}  tokens ${s.tokens}  flaps ${s.flaps}${AF.stage.R && !AF.stage.R.gl ? '  (2D)' : ''}\n` +
+    `<span style="opacity:.6">${ids().join(' ')}</span>`;
+}
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = st.last ? Math.min(0.05, (now - st.last) / 1000) : 1 / 60; st.last = now;
+  if (dt > 0) st.fps = st.fps * 0.92 + (1 / dt) * 0.08;
+  if (st.playing) { st.t += dt; frame(dt); }
+  if (++st.frames % 6 === 0) hud();
+}
+
+window.AFdev = {
+  go(id, t = 0) { go(id, t); return this.state(); },
+  // advance n frames of dt (deterministic), rendering the last one
+  step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { st.t += dt; frame(dt, i === n - 1); } hud(); return this.state(); },
+  pause() { st.playing = false; hud(); return this.state(); },
+  play() { st.playing = true; st.last = 0; return this.state(); },
+  state() { const s = AF.stage.stats, S = AF.stage.S; return { id: st.id, t: +st.t.toFixed(4), playing: st.playing, fps: +st.fps.toFixed(1), frameMs: +st.ms.toFixed(2), stepMs: +s.stepMs.toFixed(2), drawMs: +s.drawMs.toFixed(2), balls: s.balls, tokens: s.tokens, flaps: s.flaps, gl: !!(AF.stage.R && AF.stage.R.gl), sceneT: S ? +S.t.toFixed(4) : null, scenes: ids() }; },
+  S() { return AF.stage.S; },
+};
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { nextScene(1); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { nextScene(-1); e.preventDefault(); }
+  else if (e.key === 'p') { st.playing ? AFdev.pause() : AFdev.play(); }
+  else if (e.key === 'r') go(st.id, 0);
+  else if (e.key === '.') AFdev.step(1);
+  else if (/^[0-9]$/.test(e.key) && AF.sceneById('s' + e.key)) go('s' + e.key, 0);
+});
+document.getElementById('tap').addEventListener('click', () => nextScene(1));
+
+(async () => {
+  const files = await sceneFiles();
+  for (const f of files) await load('plinko/scenes/' + f);
+  const want = Q.get('s'), L = ids();
+  const id = want && AF.sceneById(want) ? want : L.includes('s1') ? 's1' : L[0];
+  if (!id) { document.getElementById('hud').textContent = 'no scenes loaded'; return; }
+  go(id, +(Q.get('t') || 0));
+  if (Q.get('pause') === '1') st.playing = false;
+  window.AFdev.ready = true;
+  requestAnimationFrame(loop);
+})();
+})();
+</script>
+</body>
+</html>

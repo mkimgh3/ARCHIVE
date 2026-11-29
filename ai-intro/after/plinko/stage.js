@@ -356,6 +356,7 @@ function render(time, dt) {
 // sync (catch up fully this frame) }
 AF.frame = function frame(f = {}) {
   const R = ensure(), cv = R.canvas, f0 = performance.now();
+  if (f.chatT !== undefined) ST.chatT = f.chatT;   // seconds into the opening's ChatGPT beat (s1 redraws its cursor)
   if (!f.active) {
     if (ST.visible) { cv.style.display = 'none'; ST.visible = false; }
     ST.S = null; ST.def = null;

@@ -266,12 +266,16 @@ AF.scene({
     PEELS.forEach(([t, x, d], i) => S.at(t, () => peelNear(S, W, x, d, i < 5)));   // the first few show their flaps' values
 
     // 4. wide: the wall scrolls ever faster, the rain becomes a torrent, the field emerges
-    // (in landscape the height decides: a little of the wall over the whole field, which then fills the screen's width)
-    const wide = S.cam.aspect > 1.05;
+    // (in landscape the height decides: a little of the wall over the whole field, which then fills the screen's width,
+    // with a strip under the slots for the counter, which sits bottom right on a wide screen). Chosen for the screen's
+    // shape when each move starts, and again if the screen turns (see update).
+    S.views = (aspect) => (aspect > 1.05
+      ? [{ x: 0, y: 1.0, w: 13.8, h: 19.2 }, { x: 0, y: 0.8, w: 12.6, h: 18.6 }]
+      : [{ x: 0, y: 2.6, w: 13.8, h: 24 }, { x: 0, y: 2.1, w: 12.6, h: 21.5 }]);
+    S.asp = S.cam.aspect;
     S.at(T.pull, () => {
-      // (with a strip under the slots for the counter, which sits bottom right on a wide screen)
-      S.cam.to(wide ? { x: 0, y: 1.0, w: 13.8, h: 19.2 } : { x: 0, y: 2.6, w: 13.8, h: 24 }, 3.4, ease.io);
-      S.later(4.6, () => S.cam.to(wide ? { x: 0, y: 0.8, w: 12.6, h: 18.6 } : { x: 0, y: 2.1, w: 12.6, h: 21.5 }, 9, ease.sine));   // a slow push in while the field emerges
+      S.cam.to(S.views(S.cam.aspect)[0], 3.4, ease.io);
+      S.later(4.6, () => S.cam.to(S.views(S.cam.aspect)[1], 9, ease.sine));   // a slow push in while the field emerges
       S.anim(2.6, (k) => { S.phys.speed = lerp(1.3, 4.2, k); }, ease.io);
       S.anim(3.2, (k) => { if (B.learn) B.learn.rate = lerp(0.3, 0.018, k); }, ease.out);
     });
@@ -295,6 +299,13 @@ AF.scene({
   },
   update(S, t, dt) {
     const W = S.W, B = S.B;
+    // the screen turned: the wide views are re-chosen for its new shape (the others are fitted and need nothing)
+    if (Math.abs(S.cam.aspect - S.asp) > 1e-3) {
+      S.asp = S.cam.aspect;
+      const v = S.views(S.asp), t1 = T.pull + 3.4, t2 = T.pull + 4.6, t3 = t2 + 9;
+      if (t >= T.pull && t < t2) S.cam.to(v[0], clamp(t1 - t, 0.35, 1.2), ease.out);
+      else if (t >= t2 && t < T.back) S.cam.to(v[1], clamp(t3 - t, 0.35, 1.2), ease.out);
+    }
     // the wall's scroll speed: still while close up, then growing exponentially, then dying away
     if (t >= T.pull && t < T.thin0) W.v = WALL.V0 * Math.pow(WALL.VMAX / WALL.V0, Math.pow(clamp((t - T.pull) / (T.ramp1 - T.pull)), 1.15));
     else if (t >= T.thin0) {

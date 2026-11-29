@@ -249,6 +249,24 @@ const ID_S = 0.36, NUM_S = 0.22, NUM_LH = 0.25, RING_S = 0.13, RING_GAP = 0.05, 
 const LX = [-4.05, -3.1, -2.15, -1.2, -0.25, 0.7, 1.65, 2.6];
 const fmt = (v) => (v < 0 ? '-' : '+') + Math.abs(v).toFixed(2);
 
+// ---- the hand-over: the reply's blinking cursor ----
+// The opening's last frame still blinks the "_" after "understand." (its clock is the ChatGPT beat's time, which the
+// bridge passes to AF.frame as chatT). The stage doesn't hand chatT to scenes, so s1 keeps the latest one here
+// (AF.stage.chatT, if the stage ever sets it itself, is used as is) and draws the cursor in step with it for a moment.
+if (!AF._s1ChatT) {
+  AF._s1ChatT = true;
+  const frame0 = AF.frame;
+  AF.frame = function (f) { if (f && typeof f.chatT === 'number') AF.stage.chatT = f.chatT; return frame0.apply(this, arguments); };
+}
+let CURSOR = null;
+function replyCursor() {   // the cursor's box in chat px, as chat.js draws it after the reply's last line
+  if (CURSOR) return CURSOR;
+  const C = AF.chat, Ly = C.layout(), g = document.createElement('canvas').getContext('2d'), ln = Ly.reply.lines[Ly.reply.lines.length - 1];
+  g.font = `${Ly.reply.px}px ${C.FONT}`;
+  return (CURSOR = { x: ln.x + (ln.text ? g.measureText(ln.text).width + 8 : 0), y: ln.y + 6, w: 22, h: 3.5, color: Ly.reply.color });
+}
+const cursorOn = (gt) => Math.floor((gt - AF.chat.T.waitAt) / 0.53) % 2 === 0;
+
 // the timeline (scene seconds)
 const T = {
   fade: 0.35,        // chat parts start fading, post comes in
@@ -371,12 +389,16 @@ const DEF = AF.scene({
     const yW = (S.yW = L.pos(0, true).baseline);
     const yId = (S.yId = yW - 0.56), yCol = (S.yCol = yId - 0.42), yBall = (S.yBall = yCol - 7 * NUM_LH - BALL_GAP);
 
-    // camera: the view in which the question, at line size, sits exactly on its pixels in the chat picture
-    const R = S.R, cr = S.chat.rect(), CL = AF.chat.layout();
-    const ppu0 = (CL.ask.px * cr.w / AF.chat.LW) / ST.LINE.size;
-    const sx = cr.x + (CL.ask.x * cr.w) / AF.chat.LW, sy = cr.y + (CL.ask.y * cr.h) / AF.chat.LH;
+    // camera: the view in which the question, at line size, sits exactly on its pixels in the chat picture (for the
+    // screen as it is now: re-derived if the screen turns while the chat is still up)
     const left0 = L.pos(0, true).left;
-    S.cam.set({ x: left0 - (sx - R.W / 2) / ppu0, y: yW + (sy - R.H / 2) / ppu0, span: R.H / ppu0 });
+    S.chatCam = () => {
+      const R = S.R, cr = S.chat.rect(), CL = AF.chat.layout();
+      const ppu0 = (CL.ask.px * cr.w / AF.chat.LW) / ST.LINE.size;
+      const sx = cr.x + (CL.ask.x * cr.w) / AF.chat.LW, sy = cr.y + (CL.ask.y * cr.h) / AF.chat.LH;
+      return { x: left0 - (sx - R.W / 2) / ppu0, y: yW + (sy - R.H / 2) / ppu0, span: R.H / ppu0 };
+    };
+    S.cam.set(S.chatCam());
     S.post.amount = 0;
     S.chatA = { bg: 1, greet: 1, bubble: 1, reply: 1, box: 1 };
     S.chat.tokens(ST.PROMPT).forEach((bx, i) => L.place(i, bx, { hold: true }));
@@ -421,13 +443,19 @@ const DEF = AF.scene({
     S.at(T.push, () => S.cam.to(C1, 1.7, ease.io));
     S.at(T.gap, () => S.postTo({ trail: 0 }, 0.6));   // no afterglow while numbers fly and the camera pans (it smears text)
     // 3. columns; close-up on the first token, then a pan along the row while the others form
-    // (on a wide screen the close-up shows several columns: keep the row's ends near the screen's edges)
-    const cuTop = yW + 0.6, cuBot = yBall - 0.95, cuH = cuTop - cuBot, cuHalfW = Math.max(cuH, 3.0 / S.cam.aspect) * S.cam.aspect / 2;
-    const CU = (x) => ({ x, y: (cuTop + cuBot) / 2, w: 3.0, h: cuH });
-    const wide = cuHalfW > PITCH, rowL = colX[0] - PITCH / 2, rowR = colX[NT - 1] + PITCH / 2;
-    const px0 = wide ? Math.max(colX[0], rowL - 0.2 + cuHalfW) : colX[0], px1 = Math.max(px0, wide ? Math.min(colX[NT - 1], rowR + 0.2 - cuHalfW) : colX[NT - 1]);
-    S.at(T.even, () => S.cam.to(CU(px0), 1.7, ease.io));
-    S.at(T.pan, () => S.cam.to(CU(px1), T.panD, ease.sine));
+    // (on a wide screen the close-up shows several columns: keep the row's ends near the screen's edges). The framing
+    // is worked out for the screen's shape when each move starts, and again if the screen turns (see update).
+    const cuTop = yW + 0.6, cuBot = yBall - 0.95, cuH = cuTop - cuBot, rowL = colX[0] - PITCH / 2, rowR = colX[NT - 1] + PITCH / 2;
+    S.cu = (aspect) => {
+      const hw = (Math.max(cuH, 3.0 / aspect) * aspect) / 2, wide = hw > PITCH;
+      const CU = (x) => ({ x, y: (cuTop + cuBot) / 2, w: 3.0, h: cuH });
+      const px0 = wide ? Math.max(colX[0], rowL - 0.2 + hw) : colX[0], px1 = Math.max(px0, wide ? Math.min(colX[NT - 1], rowR + 0.2 - hw) : colX[NT - 1]);
+      return { first: CU(px0), last: CU(px1), px0, px1 };
+    };
+    const { px0, px1 } = S.cu(S.cam.aspect);   // (the pan's timing, below, is set once from the screen's shape at the start)
+    S.at(T.even, () => S.cam.to(S.cu(S.cam.aspect).first, 1.7, ease.io));
+    S.at(T.pan, () => S.cam.to(S.cu(S.cam.aspect).last, T.panD, ease.sine));
+    S.asp = S.cam.aspect;
     // each of the other tokens starts as the pan brings it to the middle of the view (its bumps grow there)
     const fk = T.fastK, len = SEQ_LEN * fk, lead = 1.3;
     S.seq = [seq(T.seq0, T.seqK)];
@@ -471,6 +499,14 @@ const DEF = AF.scene({
   update(S, t, dt) {
     K.work(S);
     K.followStep(S, dt);
+    // the screen turned (phone rotated, window resized): re-frame whatever the camera is doing now for the new shape.
+    // Later views (the whole board, the follow) are fitted by width and height and need nothing.
+    if (Math.abs(S.cam.aspect - S.asp) > 1e-3) {
+      S.asp = S.cam.aspect;
+      if (t < T.push) S.cam.set(S.chatCam());
+      else if (t >= T.even && t < T.pan) S.cam.to(S.cu(S.asp).first, clamp(T.even + 1.7 - t, 0.35, 1.0), ease.out);
+      else if (t >= T.pan && t < T.line) S.cam.to(S.cu(S.asp).last, Math.max(0.35, T.pan + T.panD - t), ease.out);
+    }
     // the last slot lights finish fading before the end (the end state, rebuilt by the next scene, has none)
     if (t > SEC - 0.8) for (let k = 0; k < S.B.nb; k++) S.B.glow[k] = Math.max(0, S.B.glow[k] - dt * 1.6);
     const L = S.L;
@@ -489,6 +525,13 @@ const DEF = AF.scene({
   under(S, R) {
     const A = S.chatA;
     if (A.bg > 0.003 || A.bubble > 0.003 || A.reply > 0.003) S.chat.draw(R, { parts: { bg: A.bg, greet: A.greet, bubble: A.bubble, ask: 0, reply: A.reply, box: A.box } });
+    // the reply's cursor keeps blinking on the opening's clock for a moment after the hand-over, then fades
+    const ca = A.reply * (1 - U.smooth((S.t - 0.3) / 0.2)), gt = typeof AF.stage.chatT === 'number' ? AF.stage.chatT : AF.chat.SEC + S.t;
+    if (ca > 0.003 && cursorOn(gt)) {
+      const C = AF.chat, r = S.chat.rect(), cb = replyCursor(), c = R.ctx;
+      c.save(); c.setTransform((R.dpr * r.w) / C.LW, 0, 0, (R.dpr * r.h) / C.LH, R.dpr * r.x, R.dpr * r.y);
+      c.globalAlpha = ca; c.fillStyle = cb.color; c.fillRect(cb.x, cb.y, cb.w, cb.h); c.restore();
+    }
   },
   draw(S, R) {
     const t = S.t;

@@ -617,8 +617,8 @@ class Board {
         for (let k = 0; k < n; k++) {
           const x = x1 + k * this.bw, gi = side < 0 ? n - 1 - k : k;   // filler words run outward from the board
           ks.push({ t: fill.length ? String(fill[(gi * 2 + (side < 0 ? 1 : 0)) % fill.length]) : '', x, cx: x + this.bw / 2, glow: 0, side, d: gi + 1 });
-          this.dividers.push(Object.assign(P.wall(side < 0 ? x : x + this.bw, this.bottom, side < 0 ? x : x + this.bw, this.slotTop, 0.012 * s), { ext: true }));
-          this.floor.push(Object.assign(P.wall(x, this.bottom, x + this.bw, this.bottom, wh), { ext: true }));
+          this.dividers.push(Object.assign(P.wall(side < 0 ? x : x + this.bw, this.bottom, side < 0 ? x : x + this.bw, this.slotTop, 0.012 * s), { outer: true }));
+          this.floor.push(Object.assign(P.wall(x, this.bottom, x + this.bw, this.bottom, wh), { outer: true }));
         }
         this.extSlots.push(...ks);
         const lan = { x1, x2: x1 + n * this.bw, y: this.bottom, top: this.slotTop, bw: this.bw, n, on: true, open: new Uint8Array(n), board: this, ext: true, ks,
@@ -626,7 +626,9 @@ class Board {
         this.extLanders.push(lan); P.landers.push(lan);
       }
     }
-    this._cols = [...this.flaps.map((f) => f.c), ...this.walls, ...this.pegs, ...this.dividers, ...this.floor];
+    // with an endless field the core slots still need their outer sides: a divider at each edge of the slot row
+    this.edges = this.ext > 0 ? [P.wall(L, this.bottom, L, this.slotTop, 0.012 * s), P.wall(R, this.bottom, R, this.slotTop, 0.012 * s)] : [];
+    this._cols = [...this.flaps.map((f) => f.c), ...this.walls, ...this.pegs, ...this.dividers, ...this.edges, ...this.floor];
     this.phys.killY = Math.min(this.phys.killY === -1e9 ? Infinity : this.phys.killY, this.bottom - 3);
   }
   // flaps past each side for the endless field: the same lattice carried on outward, after the core flaps in this.flaps
@@ -639,7 +641,7 @@ class Board {
       for (const [start, step] of [[lo - this.DX, -1], [hi + this.DX, 1]]) {
         for (let lx = start; Math.abs(lx) <= half - this.hl * 0.5; lx += step * this.DX) {
           const c = P.fin(this.x + lx, this.y + ly, 0, { hinged: this.hinged, hl: this.hl, h: this.fh });
-          c.board = this; c.fi = this.flaps.length; c.ext = true;
+          c.board = this; c.fi = this.flaps.length; c.outer = true;
           this.flaps.push({ c, lx, ly, u: lx / s, v: ly / s, row: i, col: -1, ext: true, d: Math.abs(lx) - this.W / 2 });
         }
       }
@@ -785,8 +787,8 @@ class Board {
   // the endless field's outer flaps and filler slots: on (in the physics) or off; drawing fades with this.extAlpha
   setExt(on) {
     for (const f of this.flaps) if (f.ext) f.c.on = !!on;
-    for (const fl of this.floor) if (fl.ext) fl.on = !!on;
-    for (const dv of this.dividers) if (dv.ext) dv.on = !!on;
+    for (const fl of this.floor) if (fl.outer) fl.on = !!on;   // (.ext on a collider is its reach, set by the hash)
+    for (const dv of this.dividers) if (dv.outer) dv.on = !!on;
     for (const l of this.extLanders) l.on = !!on;
     this.phys.dirty = true; return this;
   }

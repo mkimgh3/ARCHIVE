@@ -37,6 +37,21 @@ const PEELS = [[5.1, -0.3, 1.35], [6.55, 0.55, 1.05], [7.55, -0.95, 0.9], [8.25,
 const RAIN = '#a8937a';   // the torrent's balls: a touch dimmer than the engine's rain so the field reads through
 const WALL = { size: 0.3, lh: 0.4, chars: 25, gut: 0.35, J: 0.5, side: 7, col: '#c4b7a4', hot: '#fff4e4', V0: 0.16, VMAX: 7.2, VEND: 0.45 };
 const OVER = 4, RAINF = [1, 1, 0.75, 0.5, 0.3], RAIN_W = 3.6;   // raining columns, their share of the rain, total share
+// out over the endless sides the rain dims with the outer flaps (the renderer's fade: full to 35 % of the way out, gone
+// at the far end), in a few colour bands so it still draws as one path per colour; past the dark it is let go (it would
+// only pile up against the invisible far walls)
+const RAIN_BANDS = [1, 0.8, 0.6, 0.4, 0.22].map((f) => AF.mixHex(RAIN, '#000000', 1 - f));
+function rainFade(S, B) {
+  if (!(B.ext > 0)) return;
+  const half = B.W / 2, e = B.ext;
+  for (const b of S.phys.balls) {
+    if (b.kind !== 0 || !b.alive || (b.color && b.color !== RAIN && !RAIN_BANDS.includes(b.color))) continue;
+    const d = Math.abs(b.x - B.x) - half; if (d <= e * 0.35) { if (b.color !== RAIN) b.color = RAIN; continue; }
+    const t = clamp((d - e * 0.35) / (e * 0.65)), f = 1 - t * t * (3 - 2 * t);
+    if (f < 0.12) { b.alive = false; continue; }
+    b.color = RAIN_BANDS[f > 0.9 ? 0 : f > 0.7 ? 1 : f > 0.5 ? 2 : f > 0.3 ? 3 : 4];
+  }
+}
 
 const boardOpts = (o) => Object.assign({ x: 0, y: 0, slots: ST.SLOTS }, o, ST.BOARD);
 const stdView = (B) => ({ x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 });
@@ -254,8 +269,9 @@ AF.scene({
     // (in landscape the height decides: a little of the wall over the whole field, which then fills the screen's width)
     const wide = S.cam.aspect > 1.05;
     S.at(T.pull, () => {
-      S.cam.to(wide ? { x: 0, y: 1.5, w: 13.8, h: 18.2 } : { x: 0, y: 2.6, w: 13.8, h: 24 }, 3.4, ease.io);
-      S.later(4.6, () => S.cam.to(wide ? { x: 0, y: 1.2, w: 12.6, h: 17.2 } : { x: 0, y: 2.1, w: 12.6, h: 21.5 }, 9, ease.sine));   // a slow push in while the field emerges
+      // (with a strip under the slots for the counter, which sits bottom right on a wide screen)
+      S.cam.to(wide ? { x: 0, y: 1.0, w: 13.8, h: 19.2 } : { x: 0, y: 2.6, w: 13.8, h: 24 }, 3.4, ease.io);
+      S.later(4.6, () => S.cam.to(wide ? { x: 0, y: 0.8, w: 12.6, h: 18.6 } : { x: 0, y: 2.1, w: 12.6, h: 21.5 }, 9, ease.sine));   // a slow push in while the field emerges
       S.anim(2.6, (k) => { S.phys.speed = lerp(1.3, 4.2, k); }, ease.io);
       S.anim(3.2, (k) => { if (B.learn) B.learn.rate = lerp(0.3, 0.018, k); }, ease.out);
     });
@@ -288,6 +304,7 @@ AF.scene({
       W.pBall = Math.pow(1 - U.smooth(k / 0.85), 0.7);
     }
     updateWall(S, W, B, dt);
+    rainFade(S, B);
     for (const [fi, tg] of S.tags) if (t - tg.t0 > 1.9) S.tags.delete(fi);
     // the counter: real balls at first, then a time-lapse that lands on TOTAL
     if (t < T.cnt0) S.cnt = W.read;

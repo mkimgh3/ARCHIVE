@@ -298,8 +298,9 @@ CTX.flier = (S, o) => {
 // drop word w: one ball per token, from the word's letters to the top of the board
 CTX.dropWord = (S, w, o = {}) => {
   const K = S.kit, col = K.col, B = K.B, s = col.size;
-  for (let q = 0; q < w.tok; q++) {
-    const sx = w.x + (w.ww * (q + 0.5)) / w.tok, sy = w.y + s * 0.32;
+  const n = w.tok * (o.mult ?? 1);   // o.mult: more than one ball per token (s8's markdown, for a visible spread)
+  for (let q = 0; q < n; q++) {
+    const sx = w.x + (w.ww * (q + 0.5)) / n, sy = w.y + s * 0.32;
     const ey = B.spawnY + S.rand(-0.15, 0.3);
     let ex, cx, cy, dur, fall;
     const tx = o.toX ? o.toX(w, q) : null;
@@ -340,7 +341,7 @@ CTX.crumble = (S, w, o = {}) => {
 CTX.piles = (S, B, o = {}) => {
   const K = S.kit, r = o.r ?? B.rainR * 1.05;
   const per = Math.max(2, Math.floor((B.bw - 0.04) / (2 * r))), rowsIn = Math.max(1, Math.floor((B.slotH - 0.06) / (1.78 * r)));
-  const heapW = [per + 4, per + 2, per + 1, per, per - 1, Math.max(1, per - 2)].filter((w) => w > 0);
+  const heapW = [per + 6, per + 4, per + 3, per + 2, per + 1, per, per - 1, per - 2].filter((w) => w > 0);
   K.piles = { B, r, per, rowsIn, capIn: per * rowsIn, heap: new Set(o.heap || []), heapW, n: new Array(B.nb).fill(0), dots: [], old: [], oldA: 1, alpha: 1 };
   return K.piles;
 };
@@ -357,7 +358,7 @@ CTX.pilePos = (P, k, i) => {
   const w = P.heapW[h];
   return { x: B.binX(k) + (j - (w - 1) / 2) * 2 * r + (h % 2 ? r * 0.5 : 0), y: B.bottom + r + 0.02 + (P.rowsIn + h) * r * 1.78 };
 };
-CTX.pileTop = (P, k) => (P.n[k] ? CTX.pilePos(P, k, P.n[k] - 1).y + P.r : P.B.bottom);
+CTX.pileTop = (P, k) => (P.n[k] ? CTX.pilePos(P, k, P.n[k] - 1).y + P.r : P.B.bottom + 0.03);   // empty: the floor (it has thickness)
 CTX.pileAdd = (S, k, b) => {
   const P = S.kit.piles; if (!P) return false;
   if (P.n[k] >= CTX.pileCap(P, k)) return false;
@@ -430,7 +431,7 @@ CTX.update = (S, dt) => {
   if (P) for (const b of S.phys.balls) {
     if (!b.pile || !b.alive || b.fadeOut || b.y > P.B.slotTop + 1.3 || b.x < P.B.left || b.x > P.B.right) continue;
     const k = P.B.binOf(b.x);
-    if (b.y - b.r <= CTX.pileTop(P, k) + 0.01) { CTX.landed(S, b, k); if (!CTX.pileAdd(S, k, b)) b.fadeOut = true; else b.alive = false; }
+    if (b.y - b.r <= CTX.pileTop(P, k) + 0.03) { CTX.landed(S, b, k); if (!CTX.pileAdd(S, k, b)) b.fadeOut = true; else b.alive = false; }
   }
   // writers
   for (const W of K.writers) {

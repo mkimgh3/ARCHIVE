@@ -1,7 +1,7 @@
-// s4 reasoning: the model re-reads its own draft. From s3's end (one trained board, the answer in its slots) the
-// camera pulls back to show a second board below the first; the answer turns grey (a draft); the slot floors open and
-// the same tokens fall again, through the second board, onto a corrected sentence written lit after the draft, the
-// changed word in green ("predicts"). Pull back again: a third board, another pass ("patterns").
+// s4 reasoning: the model re-checks its own draft. From s3's end (one trained board, the answer in its slots) the
+// answer greys into a draft and the camera pulls back to show a second board below the first; the slot floors open and
+// the same tokens fall again, through the second board, and each landing word replaces its grey word in place, lit,
+// the one that changed in green ("predicts"). Pull back again: a third board, another check ("patterns").
 (() => {
 'use strict';
 const AF = window.AF, U = AF.util, ST = AF.STORY;
@@ -59,14 +59,15 @@ if (!AF.S45) AF.S45 = (() => {
     return { x: o.x ?? 0, y: (top + yb) / 2, w, h };
   };
   // ---- tokens at rest ----
-  // the orientation a lumpy token settles in on a flat floor (lowest centre of mass) and that height
+  // the orientation a lumpy token settles in on a flat floor (lowest centre of mass) and that height. Same search as
+  // the token kit's rest pose in s1/s3 (360 steps, first minimum), so tokens s3 leaves at rest are already there.
   const RP = new WeakMap();
   H.floorH = (shape, th) => { const co = Math.cos(th), si = Math.sin(th), xs = shape.xs; let lo = 1e9; for (let j = 0; j < shape.N; j++) { const y = xs[2 * j] * si + xs[2 * j + 1] * co; if (y < lo) lo = y; } return -lo; };
   H.restPose = (shape) => {
     let r = RP.get(shape); if (r) return r;
-    let best = 0, bh = 1e9;
-    for (let i = 0; i < 144; i++) { const th = (i / 144) * TAU, h = H.floorH(shape, th); if (h < bh - 1e-6) { bh = h; best = th; } }
-    r = { th: best, h: bh }; RP.set(shape, r); return r;
+    let best = 1e9, bt = 0;
+    for (let i = 0; i < 360; i++) { const th = (i / 360) * TAU, h = H.floorH(shape, th); if (h < best - 1e-9) { best = h; bt = th; } }
+    r = { th: bt, h: best }; RP.set(shape, r); return r;
   };
   H.floorY = (B) => B.bottom + 0.02 * B.scale;
   // put a token at rest (pinned) in slot k of B, in its canonical pose
@@ -76,13 +77,25 @@ if (!AF.S45) AF.S45 = (() => {
     return tok;
   };
   H.restIn = (S, B, id, k, o = {}) => H.placeRest(S, S.token(Object.assign({ id, x: B.binX(k), y: B.bottom + 1, R: B.tokenR }, o)), B, k);
-  // a landed token rolls (pinned, eased) to the canonical pose in the middle of its slot: tidy, and rebuildable
-  H.settleTo = (S, tok, B, k, dur = 0.7) => {
+  H.atRest = (tok, B, k) => { const P = H.restPose(tok.shape); return Math.abs(tok.x - B.binX(k)) < 1e-3 && Math.abs(tok.y - (H.floorY(B) + P.h)) < 1e-3 && Math.abs(U.wrapA(tok.th - P.th)) < 1e-3; };
+  // a landed token that has come to rest rolls gently (pinned, eased out from its own slow motion) to the canonical
+  // pose in the middle of its slot: tidy, and rebuildable by the next scene
+  H.settleTo = (S, tok, B, k, dur = 0.6) => {
     const P = H.restPose(tok.shape), x0 = tok.x, y0 = tok.y, th0 = tok.th, x1 = B.binX(k), fy = H.floorY(B);
     const want = th0 - (x1 - x0) / tok.shape.R, th1 = P.th + TAU * Math.round((want - P.th) / TAU);
     Object.assign(tok, { pin: true, path: null, assist: null, vx: 0, vy: 0, w: 0, settling: true });
-    const yr0 = y0 - (fy + H.floorH(tok.shape, th0));   // height above resting at the start (eased away)
-    return S.anim(dur, (q) => { tok.x = lerp(x0, x1, q); tok.th = lerp(th0, th1, q); tok.y = fy + H.floorH(tok.shape, tok.th) + yr0 * (1 - q); }, ease.io, () => { tok.settling = false; tok.settled = true; });
+    const yr0 = y0 - (fy + H.floorH(tok.shape, th0));
+    return S.anim(dur, (q) => { tok.x = lerp(x0, x1, q); tok.th = lerp(th0, th1, q); tok.y = fy + H.floorH(tok.shape, tok.th) + yr0 * (1 - q); }, ease.out, () => { tok.settling = false; tok.settled = true; });
+  };
+  // a landed token, still moving on the floor of its slot: settle it once it has slowed right down (before the
+  // engine's unstick nudge can hop it), or after a while anyway. Call every step; returns true when it started.
+  H.settleWhenStill = (S, tok, B) => {
+    if (tok.settled || tok.settling || tok.path || tok.pin || !tok.landed || tok.landed.lander !== B.lander) return false;
+    tok.sT = (tok.sT || 0) + S.dt;
+    const v = Math.hypot(tok.vx, tok.vy);
+    tok.still = v < 0.3 && Math.abs(tok.w) < 2 ? (tok.still || 0) + S.dt : 0;
+    if (tok.still > 0.06 || tok.sT > 1.6) { H.settleTo(S, tok, B, tok.landed.k); return true; }
+    return false;
   };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
@@ -100,19 +113,154 @@ if (!AF.S45) AF.S45 = (() => {
     }, ease.lin, () => { Object.assign(tok, { x: to.x, y: to.y, scale: 1, morph: 1, idAlpha: 1 }); if (o.done) o.done(tok); });
     return tok;
   };
+  // distance along a motion over D seconds that starts at speed v0 and ends at speed v1 (cubic Hermite): hand-offs
+  // between a carried token and its physics run keep their speed, so nothing stops or lurches
+  H.hermite = (len, D, v0, v1) => {
+    const a = Math.min(v0 * D, 2.8 * len), b = Math.min(v1 * D, 2.8 * len);
+    return (q) => { q = clamp(q); const q2 = q * q, q3 = q2 * q; return (q3 - 2 * q2 + q) * a + (-2 * q3 + 3 * q2) * len + (q3 - q2) * b; };
+  };
+
+  // ---- planned falls on hinged flaps ----
+  // The engine's planner runs a token against flaps that stand still, and on this board a lumpy token can wedge between
+  // two flap ends there. This is the token kit's method (s1/s3): the token runs alone on a private copy of the board
+  // whose flaps swing on their springs when hit, a few rows at a time with fresh randomness, keeping runs that head for
+  // the slot; it then replays its run exactly and the real flaps get the same kicks. One addition: a run that touches a
+  // board's side walls (invisible over the field) is thrown away, so no ball ever bounces off nothing. Each plan starts
+  // from flaps at rest, so it does not depend on the frame rate. H.plan(S, B, src, k, { onRelease }) → job
+  // { ready, failed, path, tries, release(body) }; scenes call H.work(S) every step.
+  const TRIES = [{ sg: 0.6, leanMax: 0.35, budget: 300 }, { sg: 1.0, leanMax: 0.6, budget: 450 }, { sg: 1.6, leanMax: 1.0, budget: 600 }, { sg: 2.4, leanMax: 1.6, budget: 800 }];
+  const NOZ = [];
+  H.world = (S, B) => {
+    const M = S._s45w || (S._s45w = new Map());
+    let W = M.get(B);
+    if (W && W.x === B.x && W.y === B.y) return W;
+    const ix = S.boards.indexOf(B), P = new AF.Phys({ seed: U.hash(S.seed, 's45plan', ix) });
+    const o = Object.assign({}, B.o, { x: B.x, y: B.y, field: null }); delete o.below; delete o.top;
+    const C = new AF.Board(P, o);
+    const map = new Map(); C._cols.forEach((c, i) => map.set(c, B._cols[i]));
+    P.index();
+    W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)) };
+    M.set(B, W);
+    return W;
+  };
+  const setA = (c, a) => { c.a = a; c._a = a; c.co = Math.cos(a); c.si = Math.sin(a); };
+  const syncRest = (W, B) => {
+    for (const c of W.act) c._ka = 0; W.act.length = 0;
+    B.flaps.forEach((f, i) => { const c = W.C.flaps[i].c; Object.assign(c, { rest: f.c.rest, base: f.c.rest, w: 0, hinged: f.c.hinged, K: f.c.K, C: f.c.C, I: f.c.I }); setA(c, f.c.rest); });
+  };
+  const snapW = (W) => { const s = []; for (const c of W.act) s.push(c, c.a, c.w); return s; };
+  const restoreW = (W, s) => {
+    for (const c of W.act) { setA(c, c.rest); c.w = 0; c._ka = 0; }
+    W.act.length = 0;
+    for (let i = 0; i < s.length; i += 3) { const c = s[i]; setA(c, s[i + 1]); c.w = s[i + 2]; c._ka = 1; W.act.push(c); }
+  };
+  function stepW(W, b, h) {
+    const A = W.act, TILT = AF.TILT; let n = 0;
+    for (let i = 0; i < A.length; i++) {
+      const c = A[i];
+      c.w += (-c.K * (c.a - c.rest) - c.C * c.w) * h; let a = c.a + c.w * h;
+      if (a > TILT) { a = TILT; if (c.w > 0) c.w *= -0.3; } else if (a < -TILT) { a = -TILT; if (c.w < 0) c.w *= -0.3; }
+      if (Math.abs(c.w) < 1e-4 && Math.abs(a - c.rest) < 1e-4) { setA(c, c.rest); c.w = 0; c._ka = 0; } else { setA(c, a); A[n++] = c; }
+    }
+    A.length = n;
+    W.P._eLow = Math.max(W.P.eLow, 1.6 * W.P.G * h);
+    b.hits.length = 0; b.spins.length = 0;
+    W.P.move(b, h, NOZ);
+    for (let i = 0; i < b.spins.length; i += 2) { const c = b.spins[i]; if (c.hinged) { c.w += b.spins[i + 1]; if (!c._ka) { c._ka = 1; A.push(c); } } }
+    W.steps++;
+  }
+  function runW(W, b, y1, maxN, h) {
+    const xy = [], evs = [];
+    for (let i = 1; i <= maxN; i++) {
+      stepW(W, b, h);
+      for (let j = 0; j < b.hits.length; j += 3) if (W.side.has(b.hits[j]) && b.y > W.C.slotTop) return null;   // an invisible side
+      xy.push(b.x, b.y, b.th);
+      for (let j = 0; j < b.hits.length; j += 3) evs.push({ i, c: W.map.get(b.hits[j]), vn: b.hits[j + 1], rn: b.hits[j + 2], dw: 0 });
+      for (let j = 0; j < b.spins.length; j += 2) evs.push({ i, c: W.map.get(b.spins[j]), vn: 0, rn: 0, dw: b.spins[j + 1] });
+      const hit = W.P.landed(b);
+      if (hit) return { b, xy, evs, hit };
+      if (b.y < y1) return { b, xy, evs, hit: null };
+      if (b.y < W.P.killY) return null;
+    }
+    return null;
+  }
+  function* planGen(W, st, k, o) {
+    const C = W.C, h = 0.006, cut = o.cut ?? 4 * C.DY, KC = o.k ?? 6, KF = o.kf ?? 14, yL = C.fieldBottom, maxN = Math.ceil((o.maxT ?? 7) / h), slow = o.slow ?? 0.12, tx = C.binX(k);
+    let budget = o.budget;
+    const x0 = st.x, y0 = st.y, aim = (y) => (y <= yL ? tx : tx + (x0 - tx) * Math.pow(clamp((y - yL) / Math.max(1e-6, y0 - yL)), 1.3));
+    function* go(s, sn) {
+      const fin = s.y - cut < yL + 0.5, cands = [];
+      for (let t = 0, n = fin ? KF : KC; t < n && budget > 0; t++) {
+        budget--;
+        restoreW(W, sn);
+        const b = { ...s, hits: [], spins: [], rng: U.rng((W.prand() * 4294967296) >>> 0) };
+        const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
+        yield;
+        if (!r) continue;
+        if (r.hit) { if (r.hit[1] === k) return [r]; continue; }
+        if (!fin) cands.push({ r, sn: snapW(W), d: Math.abs(r.b.x - aim(r.b.y)) + slow * (r.xy.length / 3) * h });
+      }
+      cands.sort((p, q) => p.d - q.d);
+      for (const c of cands.slice(0, 4)) { if (budget <= 0) break; const rest = yield* go(c.r.b, c.sn); if (rest) return [c.r, ...rest]; }
+      return null;
+    }
+    const s0 = { ...st, st: 0, sg: o.sg, leanMax: o.leanMax, sy: 99, tx, path: null, landed: null, pin: false, assist: null, alive: true, _p: new Float32Array(2 * st.shape.N) };
+    const segs = yield* go(s0, []);
+    if (!segs) return null;
+    const xy = [st.x, st.y, st.th], evs = [];
+    for (const g of segs) { const base = xy.length / 3 - 1; for (const e of g.evs) evs.push({ ...e, i: e.i + base }); for (const v of g.xy) xy.push(v); }
+    const end = segs[segs.length - 1].b;
+    return { xy: new Float32Array(xy), n: xy.length / 3, stride: 3, h, evs, ev: 0, k, end: { vx: end.vx, vy: end.vy, w: end.w || 0 } };
+  }
+  const launch = (j) => {
+    const b = j.body; if (!b || !b.alive || j.released) return;
+    j.released = true;
+    if (j.eng) j.eng.release(b);
+    else { const P = j.path; P.ev = 0; Object.assign(b, { pin: false, landed: null, assist: null, x: P.xy[0], y: P.xy[1], th: P.xy[2], vx: j.st.vx || 0, vy: j.st.vy || 0, path: P, pt: 0 }); }
+    if (j.o.onRelease) j.o.onRelease(b, j);
+  };
+  H.plan = (S, B, src, k, o = {}) => {
+    const W = H.world(S, B);
+    const job = { k, B, W, o, src, st: B.state(src), ready: false, failed: false, path: null, body: null, released: false, tries: 0, gen: null };
+    job.release = (body) => { job.body = body || job.body; if (job.body) job.body.pin = true; if (job.ready) launch(job); return job; };
+    (S._s45j || (S._s45j = [])).push(job);
+    return job;
+  };
+  // planner work for this step: private physics steps in proportion to the step's length (keeps pace at any frame rate)
+  H.work = (S, base = 2600) => {
+    const Q = S._s45j; if (!Q || !Q.length) return;
+    const budget = Math.round(base * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)));
+    let used = 0;
+    while (Q.length && used < budget) {
+      const j = Q[0], W = j.W;
+      if (!j.gen) { if (!j.tries) syncRest(W, j.B); j.gen = planGen(W, j.st, j.k, Object.assign({}, TRIES[j.tries++], j.o)); }
+      const s0 = W.steps, r = j.gen.next(); used += W.steps - s0 + 1;
+      if (!r.done) continue;
+      j.gen = null;
+      if (r.value) { j.path = r.value; j.ready = true; Q.shift(); if (j.body) launch(j); }
+      else if (j.tries >= TRIES.length) {   // all tries failed (rare): the engine's planner and its fallback steering
+        Q.shift(); j.failed = true; j.ready = true; j.eng = j.B.plan(j.src, j.k);
+        if (j.body) launch(j);
+      }
+    }
+  };
+  // the index where a planned run first drops below y, and the run's speed per index (for timing an interception)
+  H.pathCross = (path, y) => { for (let i = 0; i < path.n; i++) if (path.xy[3 * i + 1] < y) return i; return -1; };
   return H;
 })();
 const H = AF.S45, { clamp, lerp, ease } = U;
 
 // ===== s4 =====
 const GAP = 1.2;                                           // between stacked boards
-// each look has its own trained field: smooth noise like board 1's, but firm (every flap tilted at least ~0.38), so
-// the big lumpy tokens never wedge between two flat flaps and every planned fall is found quickly (tested 16/16)
-const firm = (f, m) => (u, v) => { const a = f(u, v); return Math.sign(a || 1) * (m + Math.abs(a) * (1 - m)); };
-const FIELDS = [AF.FIELD.trained, firm(AF.FIELD.noise(4041), 0.38), firm(AF.FIELD.noise(5041), 0.38)];
-const STEP = 0.95;                                         // seconds between one slot opening and the next
-const T = { draft1: 0.9, zoom1: 1.7, zoom1Dur: 3.9, drop1: 6.1, draft2: 18.0, zoom2: 18.7, zoom2Dur: 4.3, drop2: 23.6, glow: 33.9 };
-const SEC = 39.5;
+// each check has its own trained field: smooth noise like board 1's, a different look each time. At the edges (the
+// side walls are invisible over the field) the outermost flaps of the long rows lean inward and those of the short
+// rows keep their outer tip down, so a ball by the edge is turned back in and never bounces off nothing.
+const edges = (f) => (u, v) => { const au = Math.abs(u), a = f(u, v), s = Math.sign(u); if (au > 4.5) return s * 0.65; if (au > 4.2) return s * Math.min(s * a, -0.3); return a; };
+const FIELDS = [AF.FIELD.trained, edges(AF.FIELD.noise(8191)), edges(AF.FIELD.noise(9203))];
+const STEP = 0.9;                                          // seconds between one slot opening and the next
+const FLY = 1.15;                                          // a landed word's flight up into the sentence
+const T = { draft1: 0.8, zoom1: 1.6, zoom1Dur: 3.8, drop1: 5.8, draft2: 16.4, zoom2: 17.2, zoom2Dur: 4.2, drop2: 21.8, glow: 31.8 };
+const SEC = 36;
 
 // s3's end, if s3 doesn't say: the trained board, the question's tokens in the answer's slots, prompt + answer (lit)
 function endS3(S) {
@@ -130,15 +278,14 @@ function prevEnd(S) {
   }
   return endS3(S);
 }
-const lower = (S, above, field) => { const B = S.board(Object.assign({ below: above, gap: GAP, slots: ST.SLOTS, field }, ST.BOARD)); return B; };
-// the line: prompt, then each pass after it (earlier passes grey, the last lit, changed words green)
-function writeLine(L, upto) {
+const lower = (S, above, field) => S.board(Object.assign({ below: above, gap: GAP, slots: ST.SLOTS, field }, ST.BOARD));
+// the line: prompt + one answer (the last check), lit, the word it changed in green
+function writeLine(L, pass) {
   L.set(ST.PROMPT, 'normal', { instant: true });
-  for (let p = 0; p <= upto; p++) {
-    const n = L.count; L.add(ST.PASSES[p], { style: p < upto ? 'draft' : 'lit', stagger: 0 });
-    if (p === upto && p > 0) ST.PASSES[p].forEach((w, i) => { if (w !== ST.PASSES[p - 1][i]) L.style(n + i, 'correct'); });
-  }
+  const n = L.count; L.add(ST.PASSES[pass], { style: 'lit', stagger: 0 });
+  if (pass > 0) ST.PASSES[pass].forEach((w, i) => { if (w !== ST.PASSES[pass - 1][i]) L.style(n + i, 'correct'); });
   L.snap();
+  return n;
 }
 
 AF.ends.s4 = (S) => {
@@ -156,87 +303,88 @@ AF.scene({
   enter(S) {
     const E = prevEnd(S), B1 = E.B, L = (S.L = H.lens(E.L));
     const toks = (S.toks = ST.PROMPT.map((p, i) => H.findTok(S, p.id) || H.restIn(S, B1, p.id, B1.slotOf(ST.ANSWER[i]))));
-    toks.forEach((t, i) => { H.freeze(t); t.wn = i; t.lit = t.lit || 0; });
+    toks.forEach((t, i) => { H.freeze(t); t.wn = i; t.lit = t.lit || 0; if (!t.landed) t.landed = { lander: B1.lander, k: B1.binOf(t.x), t: 0 }; });
     const B2 = (S.B2 = lower(S, B1, FIELDS[1])), B3 = (S.B3 = lower(S, B2, FIELDS[2]));
     S.B1 = B1;
     for (const B of [B2, B3]) { B.alpha = 0; B.labelAlpha = 0; }
-    const n0 = L.count - ST.ANSWER.length;            // the answer is the end of s3's line
-    S.passAt = [n0]; S.marks = [];
+    const n0 = (S.n0 = L.count - ST.ANSWER.length);   // the answer is the end of s3's line; checks replace it in place
+    S.marks = []; S.flyers = [];
+    // s3 leaves its tokens in the same rest pose this scene uses; any that aren't (another s3) roll there now
+    toks.forEach((t) => { if (!H.atRest(t, B1, t.landed.k)) S.at(0.1, () => H.settleTo(S, t, B1, t.landed.k, 0.8)); });
 
     // the answer greys into a draft, word by word
-    const toDraft = (from) => ST.ANSWER.forEach((_, j) => S.later(j * 0.085, () => { const w = L.words[from + j]; if (w) { w.style = 'draft'; w.alpha = 0.2; w.hl = 0; } }));
-    // pull back to show the next board (it fades in as it comes into view); room for the next pass in the line
-    const reveal = (B, pass, dur) => {
-      S.passAt[pass] = L.count;
-      L.add(ST.PASSES[pass], { hidden: true, style: 'lit' });
+    const toDraft = () => ST.ANSWER.forEach((_, j) => S.later(j * 0.085, () => { const w = L.words[n0 + j]; if (w) { w.style = 'draft'; w.alpha = 0.25; w.hl = 0; } }));
+    // pull back to show the next board (it fades in as it comes into view)
+    const reveal = (B, dur) => {
       S.cam.to(H.fitView(S, L, B.bottom), dur, ease.io);
       S.later(dur * 0.22, () => S.anim(dur * 0.5, (k) => { B.alpha = k; }, ease.sine));
       S.later(dur * 0.45, () => S.anim(dur * 0.4, (k) => { B.labelAlpha = k; }, ease.sine));
     };
-    // plan a whole pass ahead: each token's fall starts just under the floor of the slot it rests in (the slot's
-    // lander is marked open for the planner; the floor itself stays until the token is let go)
+    // plan a whole check ahead, each fall from where its token rests: the planner's copy of the board below has no
+    // floor above it, so the run starts with the token dropping straight out of its slot (no jump when it is let go)
     const plan = (from, to, pass) => toks.map((tok, i) => {
       const k = tok.landed ? tok.landed.k : from.binOf(tok.x), k2 = to.slotOf(ST.PASSES[pass][i]);
-      const y0 = from.bottom - 0.24, vy = -Math.sqrt(2 * S.phys.G * Math.max(0.05, tok.y - y0));
-      from.lander.open[k] = 1;
-      const job = to.plan({ kind: 1, tok: tok.tok, shape: tok.shape, x: tok.x, y: y0, th: tok.th, vx: 0, vy, w: 0 }, k2, {
-        onRelease: () => { from.openSlots(true, [k]); from.light(k, 1.3); },
+      const job = H.plan(S, to, { kind: 1, tok: tok.tok, shape: tok.shape, x: tok.x, y: tok.y, th: tok.th, vx: 0, vy: 0, w: 0 }, k2, {
+        onRelease: (b) => { from.openSlots(true, [k]); from.light(k, 1.3); Object.assign(b, { lit: 1, from: { B: from, k }, goal: { B: to, k: k2, pass }, sT: 0, still: 0, settled: false }); },
       });
-      Object.assign(job, { tok, i, k, k2, from, to, pass });
+      Object.assign(job, { tok, i });
       return job;
     });
-    // let token i go: its floor opens and it falls along its plan onto its slot in the board below
-    const drop = (job) => {
-      const tok = job.tok;
-      Object.assign(tok, { vx: 0, vy: 0, w: 0, lit: 1, from: { B: job.from, k: job.k }, goal: { B: job.to, k: job.k2, pass: job.pass }, sT: 0, settled: false });
-      job.release(tok);
-    };
-    // a token landing on its slot writes its word into its place in the pass (green where it changed)
+    const drop = (job) => job.release(job.tok);
+    // a token landing on its slot sends its word up into the sentence, onto the grey word in that place: the grey
+    // word dissolves as it arrives and the new one takes its place, lit, or green where the check changed it
     const onLand = (B) => (b, k) => {
       if (b.kind !== 1 || b.wn === undefined || !b.goal || b.goal.B !== B) return;
-      const p = b.goal.pass, i = b.wn, w = B.labels[k].t, at = S.passAt[p] + i;
+      const p = b.goal.pass, i = b.wn, w = B.labels[k].t;
       const style = w !== ST.PASSES[p - 1][i] ? 'correct' : 'lit';
-      const from = H.toNative(L, { x: B.binX(k), y: B.bottom + B.slotH * 0.55 });
-      L.text(at, w).reveal(at, { from, style, flyDur: 1.25 });
+      S.flyers.push({ text: w, style, at: n0 + i, x0: B.binX(k), y0: B.bottom + B.slotH * 0.42, t: 0 });
       if (style === 'correct') S.marks.push({ B, k, t0: S.t });
       S.got = S.got || {}; S.got[p + ':' + i] = { w, k, want: b.goal.k };
     };
     B2.onLand = onLand(B2); B3.onLand = onLand(B3);
 
-    // s3's tokens roll to the middle of their slots (if they are not there already): every fall below then starts from
-    // a known pose, whatever s3 left
-    S.at(0.15, () => toks.forEach((t) => { const k = t.landed ? t.landed.k : B1.binOf(t.x); t.landed = { lander: B1.lander, k, t: S.phys.time }; H.settleTo(S, t, B1, k, 0.8); }));
-    S.at(T.draft1, () => toDraft(n0));
-    S.at(T.zoom1, () => { reveal(B2, 1, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); });
+    S.at(T.draft1, toDraft);
+    S.at(T.zoom1, () => { reveal(B2, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); });
     ST.PROMPT.forEach((_, i) => S.at(T.drop1 + i * STEP, () => drop(S.jobs1[i])));
-    S.at(T.draft2, () => toDraft(S.passAt[1]));
-    S.at(T.zoom2, () => { reveal(B3, 2, T.zoom2Dur); S.jobs2 = plan(B2, B3, 2); });
+    S.at(T.draft2, toDraft);
+    S.at(T.zoom2, () => { reveal(B3, T.zoom2Dur); S.jobs2 = plan(B2, B3, 2); });
     ST.PROMPT.forEach((_, i) => S.at(T.drop2 + i * STEP, () => drop(S.jobs2[i])));
-    // the last pass read once more, left to right
-    S.at(T.glow, () => ST.PASSES[2].forEach((_, j) => S.later(j * 0.07, () => L.hl(S.passAt[2] + j, 0.9))));
+    // the corrected answer read once more, left to right
+    S.at(T.glow, () => ST.ANSWER.forEach((_, j) => S.later(j * 0.07, () => L.hl(n0 + j, 0.9))));
   },
-  // a corrected word's slot glows green for a moment as its token lands
+  update(S) {
+    H.work(S);
+    const L = S.L;
+    for (const tok of S.toks) {
+      // the slot it left closes again once it is clear of the board (and of its lander, which reaches 1 below it)
+      if (tok.from && !tok.pin && tok.y < tok.from.B.bottom - 1.5) { tok.from.B.openSlots(false, [tok.from.k]); tok.from = null; }
+      // landed on its slot: once still, roll to the middle of it; stop glowing
+      if (tok.goal && H.settleWhenStill(S, tok, tok.goal.B)) { const l0 = tok.lit || 0; S.anim(1.2, (k) => { tok.lit = l0 * (1 - k); }, ease.sine); }
+    }
+    // words flying up: the grey word they replace fades as they near it; on arrival the new word takes its place
+    for (const f of S.flyers) {
+      f.t += S.dt;
+      const w = L.words[f.at]; if (!w) continue;
+      if (f.t > FLY * 0.55 && w.a) w.a = 0;
+      if (f.t >= FLY && !f.done) { f.done = true; L.text(f.at, f.text).style(f.at, f.style); w.a = 1; w.alpha = 1; w.k = 1; w.hl = 1; }
+    }
+    S.flyers = S.flyers.filter((f) => !f.done);
+  },
   draw(S, R) {
+    // a corrected word's slot glows green for a moment as its token lands
     for (const m of S.marks) {
       const a = clamp(1 - (S.t - m.t0 - 1.2) / 1.8); if (a <= 0) continue;
       const r = m.B.slotRect(m.k), ap = a * m.B.alpha;
       R.rect(r.x + 0.04, r.y, r.w - 0.08, r.h * 0.92, { fill: 'rgba(147,242,201,' + (0.16 * ap).toFixed(3) + ')' });
       R.line(r.x + 0.06, r.y + 0.03, r.x + r.w - 0.06, r.y + 0.03, { color: AF.COL.green, alpha: 0.9 * ap, width: 0.05, minPx: 1.5 });
     }
-  },
-  update(S) {
-    for (const tok of S.toks) {
-      // the slot it left closes again once it is clear of the board
-      if (tok.from && !tok.pin && tok.y < tok.from.B.bottom - 0.7) { tok.from.B.openSlots(false, [tok.from.k]); tok.from = null; }
-      // landed on its slot: settle in the middle of it, stop glowing
-      const g = tok.goal;
-      if (g && !tok.settled && !tok.settling && !tok.path && !tok.pin && tok.landed && tok.landed.lander === g.B.lander) {
-        tok.sT += S.dt;
-        if ((tok.sT > 0.3 && Math.hypot(tok.vx, tok.vy) < 0.8) || tok.sT > 1.1) {
-          H.settleTo(S, tok, g.B, tok.landed.k);
-          const l0 = tok.lit; S.anim(1.2, (k) => { tok.lit = l0 * (1 - k); }, ease.sine);
-        }
-      }
+    // the flying words, from the slot up onto their place in the sentence (as the lens draws it)
+    const L = S.L;
+    for (const f of S.flyers) {
+      const p = L.pos(f.at); if (!p) continue;
+      const d = H.toDrawn(L, { x: p.left, y: p.baseline }), k = ease.io(clamp(f.t / FLY)), ts = L.size * d.g, st = AF.STYLE[f.style];
+      const x = lerp(f.x0 - R.measure(f.text, 0.42) / 2, d.x, k) + Math.sin(k * Math.PI) * ts * 1.1, y = lerp(f.y0, d.y, k), size = lerp(0.42, ts, k);
+      R.text(f.text, x, y, { size, color: st.color, glow: Math.max(st.glow, 0.6), alpha: clamp(f.t * 8) });
     }
   },
 });

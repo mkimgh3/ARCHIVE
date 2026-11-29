@@ -250,7 +250,7 @@ CTX.Column = Column;
 CTX.init = (S) => {
   if (S.kit) return S.kit;
   S.kit = { fliers: [], sweeps: [], writers: [], dust: [], piles: null, ghosts: new Map(), ghostA: 1, ghost: false, nudge: 0, nudgeAll: false,
-    col: null, B: null, follow: false, camFn: null, camRate: 2.2, count: 0, countShown: 0, counterA: 0, counterCol: COL.sub, round: 0, onLand: [], mode: null };
+    col: null, B: null, follow: false, camFn: null, camRate: 2.2, count: 0, countShown: 0, counterA: 0, counterCol: COL.sub, round: 0, onLand: [], mode: null, scrimA: 1 };
   return S.kit;
 };
 // take over a board: the kit's landing and hit hooks, the standard spring
@@ -284,8 +284,21 @@ CTX.cam = (S, B, col, o = {}) => {
     const top = Math.max(B.top + 1.2, col.ay + h + 1.35), bot = B.bottom - 0.6;
     return { x: 0, y: (top + bot) / 2, w: 11, h: top - bot };
   }
+  // landscape: the column stays near the left edge; any width the screen has to spare goes to the right, where the
+  // endless field runs on out of the frame
   const left = col.x0 - 0.8, right = B.right + 0.8, top = Math.max(B.top + 1.0, col.ay + 1.25), bot = Math.min(B.bottom, col.ay - h) - 0.75;
-  return { x: (left + right) / 2, y: (top + bot) / 2, w: right - left, h: top - bot };
+  const vh = top - bot, vw = Math.max(right - left, vh * (S.cam.aspect || 1.6));
+  return { x: left + vw / 2, y: (top + bot) / 2, w: vw, h: vh };
+};
+// landscape: the column sits over the endless field's left side, so a dark scrim (full height, soft right edge) lies
+// under it; the field comes back up just before the board
+CTX.scrim = (S, R) => {
+  const K = S.kit, col = K.col, B = K.B; if (!col || !B || col.p || K.scrimA < 0.01) return;
+  const c = R.ctx, x1 = R.X(col.x0 + col.w + 0.3), x2 = R.X(Math.min(B.left - 0.05, col.x0 + col.w + 1.35));
+  c.save(); c.globalAlpha = K.scrimA;
+  c.fillStyle = 'rgba(0,0,0,0.94)'; c.fillRect(0, 0, Math.max(0, x1), R.H);
+  if (x2 > x1) { const g = c.createLinearGradient(x1, 0, x2, 0); g.addColorStop(0, 'rgba(0,0,0,0.94)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(x1, 0, x2 - x1, R.H); }
+  c.restore();
 };
 
 // ---------- words → balls ----------
@@ -429,7 +442,8 @@ CTX.update = (S, dt) => {
   // piles: a ball that touches the top of its slot's pile becomes the next dot of it
   const P = K.piles;
   if (P) for (const b of S.phys.balls) {
-    if (!b.pile || !b.alive || b.fadeOut || b.y > P.B.slotTop + 1.3 || b.x < P.B.left || b.x > P.B.right) continue;
+    if (!b.pile || !b.alive || b.fadeOut || b.y > P.B.slotTop + 1.3) continue;
+    if (b.x < P.B.left || b.x > P.B.right) { if (b.landed) b.fadeOut = true; continue; }   // a stray in a filler slot
     const k = P.B.binOf(b.x);
     if (b.y - b.r <= CTX.pileTop(P, k) + 0.03) { CTX.landed(S, b, k); if (!CTX.pileAdd(S, k, b)) b.fadeOut = true; else b.alive = false; }
   }
@@ -505,6 +519,7 @@ CTX.draw = (S, R) => {
     K.ghosts.forEach((a0, fc) => { if (Math.abs(fc.rest - a0) < 0.01) return; const r = hl * 1.25 * ppu, sx = R.X(fc.x), sy = R.Y(fc.y); const A0 = -a0, A1 = -fc.rest; c.moveTo(sx + Math.cos(A0) * r, sy + Math.sin(A0) * r); c.arc(sx, sy, r, A0, A1, A1 < A0); });
     c.stroke(); c.restore();
   }
+  CTX.scrim(S, R);
   if (K.col) K.col.draw(R);
   // fliers and dust
   if (K.fliers.length || K.dust.length) {
@@ -578,11 +593,14 @@ AF.scene({
     S.phys.speed = 4.2;
     const olds = S.boards.filter((b) => b !== B), lines = S.lines.slice(), bodies = S.phys.balls.slice();
     // 1. clear s5: tool boards, the line and the resting tokens fade; the slots flip to the conversation's words
+    K.scrimA = 0;
+    const ext0 = B.extAlpha ?? 1;
     S.at(0.15, () => S.anim(1.2, (k) => {
+      if (B.ext) B.extAlpha = lerp(ext0, 1, k);   // s5 may have dimmed the endless field round its tool boards
       for (const b of olds) b.alpha = (b._a0 ?? (b._a0 = b.alpha)) * (1 - k);
       for (const L of lines) L.alpha = (L._a0 ?? (L._a0 = L.alpha)) * (1 - k);
       for (const b of bodies) if (b.kind === 1) b.alpha = (b._a0 ?? (b._a0 = b.alpha ?? 1)) * (1 - k);
-    }, ease.sine, () => { for (const b of olds) b.remove(); for (const L of lines) L.visible = false; for (const b of bodies) b.alive = false; S.prevDraw = null; }));
+    }, ease.sine, () => { for (const b of olds) b.remove(); for (const L of lines) L.visible = false; for (const b of bodies) b.alive = false; S.prevDraw = null; if (B.ext) B.setExt(true); }));
     for (const b of bodies) if (b.kind === 0) b.alive = false;
     S.at(0.7, () => B.setLabels(CTX.SLOTS, { stagger: 0.04 }));
     S.postTo({ trail: 0.55, bloom: 1 }, 1);
@@ -612,6 +630,7 @@ AF.scene({
       K.ghost = false;
       S.cam.to(CTX.cam(S, B, col, { h: 1.2 }), 3.0, ease.io);
       S.anim(2.4, (k) => { S.phys.speed = lerp(1.25, 4.2, k); K.ghostA = 1 - k; });
+      S.anim(2.6, (k) => { K.scrimA = k; }, ease.sine);
       for (const b of S.phys.balls) if (b.kind === 1 && b.alive) S.anim(0.8, (k) => { b.alpha = 1 - k; }, ease.lin, () => { b.alive = false; });
     });
     S.at(16.4, () => { K.follow = true; K.ghosts.clear(); });

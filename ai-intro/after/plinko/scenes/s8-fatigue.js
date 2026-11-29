@@ -17,7 +17,7 @@ const ROUNDS = [
   { type: 8.5, typeDur: 0.55, sweep: 9.4, sweepDur: 1.7, deadline: 15.4, ans: 2, speed: 4.7 },
   { type: 15.8, typeDur: 0.5, sweep: 16.6, sweepDur: 1.8, deadline: 21.6, ans: 2, speed: 4.8 },
 ];
-const T = { conv0: 0.8, conv1: 14.2, stuck0: 8.6, stuck1: 17.2, reset: 24.3, md: 26.6, wave: 28.3, waveDur: 2.2, flapDur: 0.6, ghostDur: 1.6, mdFall: 31.4, mdLine: 0.9 };
+const T = { conv0: 0.8, conv1: 14.2, stuck0: 8.6, stuck1: 17.2, reset: 24.3, md: 26.6, wave: 28.3, waveDur: 2.2, flapDur: 0.6, ghostDur: 1.6, mdFall: 31.4, mdLine: 0.9, pilesOut: 43.4 };
 const SEC = 46;
 const STREAM_WORDS = ['brick', 'base'];   // the two slots the funnel feeds (side by side at the centre in AF.CTX.SLOTS)
 const STREAM_COL = '#ffbe6e';
@@ -25,7 +25,7 @@ const MD_RAIN = '#ead9bd';
 // words the fatigued answers keep repeating: in two or more of FATIGUE.answers, minus the little words
 const STOP = new Set(['a', 'the', 'and', 'with', 'above']);
 const REPEAT = (() => { const n = new Map(); F.answers.forEach((a) => new Set(a.split(' ').map((w) => AF.CTX ? AF.CTX.norm(w) : w.toLowerCase())).forEach((w) => n.set(w, (n.get(w) || 0) + 1))); return new Set([...n].filter(([w, c]) => c >= 2 && !STOP.has(w)).map(([w]) => w)); })();
-// the markdown's balls are released spread over the slots in this order (shared with AF.ends.s8)
+// the markdown's balls are released spread over the slots in this order
 const spreadOrder = (nb) => U.shuffle([...Array(nb).keys()], U.rng(808));
 const mdText = () => F.md.join('\n');
 // the converged field: one broad funnel toward local x c. Left of it every flap tilts one way (amber → red), right of
@@ -110,17 +110,15 @@ AF.scene({
     // 3. a wave sweeps the board from the file's side: behind it every flap snaps to the default pattern, and a ghost
     // of the stuck pattern fades out; when it reaches the slots the old piles go cold and the dark slots wake
     S.at(T.wave, () => {
-      const p = col.p;
-      S.wave = { t0: S.t, p, from: Float32Array.from(B.flaps, (f) => f.c.rest), old: Float32Array.from(B.flaps, (f) => f.c.a), to: B.fieldValues(CTX.FRESH), hit: new Uint8Array(B.flaps.length),
-        delay: Float32Array.from(B.flaps, (f) => T.waveDur * (p ? (B.fieldTop - f.c.y) / B.fieldH : (f.c.x - B.left) / B.W)),
+      const p = col.p, W0 = B.left - 0.8, W1 = S.cam.x + (S.cam.span * S.cam.aspect) / 2 + 0.5;
+      S.wave = { W0, W1, t0: S.t, p, from: Float32Array.from(B.flaps, (f) => f.c.rest), old: Float32Array.from(B.flaps, (f) => f.c.a), to: B.fieldValues(CTX.FRESH), hit: new Uint8Array(B.flaps.length),
+        // portrait: top to bottom (outer flaps with their rows); landscape: left to right across the visible field,
+        // starting just right of the column
+        delay: Float32Array.from(B.flaps, (f) => T.waveDur * (p ? (B.fieldTop - f.c.y) / B.fieldH : clamp((f.c.x - W0) / (W1 - W0)))),
         ghost: B.flaps.map((f) => ({ x: f.c.x, y: f.c.y, a: f.c.a, hl: f.c.hl, glow: 0 })) };
       B.setTension(0.5);
       S.post.streak = 1.5; S.post.trail = 0.55;
-      // small invisible deflectors along the side walls (steep ramps, nothing to rest on), so the fresh field's balls
-      // aren't carried straight down a wall
-      // (on the rows whose end flaps stand clear of the wall, so a deflector never makes a pocket with a flap)
-      for (let i = 0; i < B.rows; i += 2) for (const sd of [1, -1]) { const x = sd > 0 ? B.left : B.right, y = B.fieldTop - i * B.DY; S.phys.wall(x, y + 0.14, x + sd * 0.22, y - 0.14, 0.012, 0.3); }
-      const tCool = T.waveDur * (p ? 0.97 : (cx - B.left) / B.W);
+      const tCool = T.waveDur * (p ? 0.97 : clamp((cx - W0) / (W1 - W0)));
       S.later(tCool, () => {
         S.anim(0.7, (k) => { S.stuck = 1 - k; }, ease.out);
         CTX.pileCool(S);
@@ -128,6 +126,8 @@ AF.scene({
       });
     });
 
+    // the hold: once the spread has been seen, the little piles fade, leaving the fresh field and the file
+    S.at(T.pilesOut, () => S.anim(1.4, (k) => { K.piles.alpha = 1 - k; }, ease.sine, () => { K.piles.dots.length = 0; K.piles.n.fill(0); K.piles.alpha = 1; }));
     // 4. the markdown's lines light up and fall, released all across the board; the fresh field scatters them
     const order = spreadOrder(B.nb); let nMd = 0;
     S.at(T.mdFall, () => {
@@ -191,6 +191,8 @@ AF.scene({
       const a = S.stuck;
       c.save(); c.fillStyle = '#000'; c.globalAlpha = 0.66 * a;
       for (let k = 0; k < B.nb; k++) if (!S.streams.includes(k)) { const x0 = R.X(B.left + k * B.bw) + 1, x1 = R.X(B.left + (k + 1) * B.bw) - 1, y0 = R.Y(B.slotTop), y1 = R.Y(B.bottom); c.fillRect(x0, y0, x1 - x0, y1 - y0); }
+      // and the filler slots of the endless field, both sides
+      if (B.ext) for (const sd of [-1, 1]) { const xa = R.X(sd < 0 ? B.left - B.ext : B.right), xb = R.X(sd < 0 ? B.left : B.right + B.ext); c.fillRect(xa, R.Y(B.slotTop), xb - xa, R.Y(B.bottom) - R.Y(B.slotTop)); }
       c.restore();
       if (R.gl) for (const k of S.streams) R.glow(B.binX(k), B.bottom + B.slotH * 0.55, 1.05, { alpha: 0.3 * a, rgb: '255,196,120' });
       // their words blaze: white on a dark strip cut into the lit pile, so they read through the glow
@@ -215,12 +217,12 @@ AF.scene({
         const a = clamp(1 - Math.abs(k - 0.5) * 1.6) * 0.9 + 0.1;
         c.save();
         if (W.p) {
-          const y = B.fieldTop + 0.3 - k * (B.fieldH + 0.6), sy = R.Y(y), h = 0.7 * ppu, x0 = R.X(B.left), x1 = R.X(B.right);
+          const y = B.fieldTop + 0.3 - k * (B.fieldH + 0.6), sy = R.Y(y), h = 0.7 * ppu, x0 = R.X(B.left - B.ext), x1 = R.X(B.right + B.ext);
           const g = c.createLinearGradient(0, sy - h, 0, sy + h); g.addColorStop(0, 'rgba(255,236,206,0)'); g.addColorStop(0.5, `rgba(255,236,206,${(0.22 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,236,206,0)');
           c.fillStyle = g; c.fillRect(x0, sy - h, x1 - x0, 2 * h);
           c.globalAlpha = 0.55 * a; c.strokeStyle = '#fff4e4'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, sy); c.lineTo(x1, sy); c.stroke();
         } else {
-          const x = B.left - 0.3 + k * (B.W + 0.6), sx = R.X(x), w = 0.7 * ppu, y0 = R.Y(B.fieldTop + 0.4), y1 = R.Y(B.fieldBottom - 0.4);
+          const x = W.W0 + k * (W.W1 - W.W0), sx = R.X(x), w = 0.7 * ppu, y0 = R.Y(B.fieldTop + 0.4), y1 = R.Y(B.fieldBottom - 0.4);
           const g = c.createLinearGradient(sx - w, 0, sx + w, 0); g.addColorStop(0, 'rgba(255,236,206,0)'); g.addColorStop(0.5, `rgba(255,236,206,${(0.22 * a).toFixed(3)})`); g.addColorStop(1, 'rgba(255,236,206,0)');
           c.fillStyle = g; c.fillRect(sx - w, y0, 2 * w, y1 - y0);
           c.globalAlpha = 0.55 * a; c.strokeStyle = '#fff4e4'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(sx, y0); c.lineTo(sx, y1); c.stroke();
@@ -231,8 +233,8 @@ AF.scene({
   },
 });
 
-// s8's end, rebuilt from scratch: the fresh default field, the markdown file as the whole context, its balls spread
-// over the slots, the camera framing them
+// s8's end, rebuilt from scratch: the fresh default field, the markdown file as the whole context, the camera framing
+// them (the markdown's little piles have faded by then)
 AF.ends = AF.ends || {};
 AF.ends.s8 = (S) => {
   const CTX = AF.CTX, K = CTX.init(S);
@@ -241,9 +243,6 @@ AF.ends.s8 = (S) => {
   const md = (S.md = col.addTurn('md', mdText(), { title: F.file }));
   col.snap();
   CTX.piles(S, B);
-  const order = spreadOrder(B.nb), n = 2 * md.words.reduce((s, w) => s + w.tok, 0), counts = new Array(B.nb).fill(0);
-  for (let i = 0; i < n; i++) counts[order[i % order.length]]++;
-  CTX.pileFill(S, counts, MD_RAIN);
   K.counterA = 1; K.countShown = K.count = col.tokens();
   K.camFn = () => CTX.cam(S, B, col);
   S.cam.set(K.camFn());

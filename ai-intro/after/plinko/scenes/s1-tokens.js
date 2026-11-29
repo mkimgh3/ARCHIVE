@@ -165,7 +165,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
     return job;
   };
   // planner work for this frame: a fixed number of private physics steps (deterministic, whatever the frame rate)
-  K.work = (S, budget = 1500) => {
+  K.work = (S, budget = Math.round(1500 * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)))) => {   // keeps pace with scene time at any frame rate
     const Q = S._kjobs; if (!Q || !Q.length) return;
     let used = 0;
     while (Q.length && used < budget) {

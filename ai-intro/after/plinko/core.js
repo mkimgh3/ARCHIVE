@@ -582,7 +582,9 @@ class Board {
     const P = this.phys, s = this.scale, wh = 0.02 * s;
     this.flaps = [];
     for (let i = 0; i < this.rows; i++) {
-      const n = i % 2 ? this.cols - 2 : this.cols - 1, ly = this.fieldTop - this.y - i * this.DY;
+      // offset rows carry a flap right out to each edge (in place of half-pegs in the walls), so the lattice runs to the
+      // board's edge and no ball can drop straight down a side
+      const n = i % 2 ? this.cols : this.cols - 1, ly = this.fieldTop - this.y - i * this.DY;
       for (let j = 0; j < n; j++) {
         const lx = (j - (n - 1) / 2) * this.DX;
         const c = P.fin(this.x + lx, this.y + ly, 0, { hinged: this.hinged, hl: this.hl, h: this.fh });
@@ -592,9 +594,8 @@ class Board {
     }
     const L = this.left, R = this.right;
     this.walls = [P.wall(L, this.bottom, L, this.top, wh), P.wall(R, this.bottom, R, this.top, wh)];
-    // half-pegs set into the side walls on the rows with fewer flaps, so balls can't run straight down a wall
+    // the side walls are invisible over the field (drawn only round the slots); no half-pegs any more
     this.pegs = [];
-    for (let i = 1; i < this.rows; i += 2) for (const x of [L, R]) { const p = P.peg(x, this.fieldTop - i * this.DY, this.DX * 0.55, 0.25); this.pegs.push(p); }
     this.dividers = [];
     for (let k = 1; k < this.nb; k++) { const x = L + k * this.bw; this.dividers.push(P.wall(x, this.bottom, x, this.slotTop, 0.012 * s)); }
     this.floor = [];

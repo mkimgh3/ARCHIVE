@@ -285,7 +285,7 @@ function stepS(S, dt) {
   }
   for (const e of S._emitters) { if (!e.on) continue; e.acc += dt * e.rate; let n = 0; while (e.acc >= 1 && n++ < 400) { e.acc -= 1; e.fn(); } }
   if (S.def.update) S.def.update(S, S.t, dt);
-  S.phys.work(S.phys.planBudget);
+  S.phys.work(Math.round(S.phys.planBudget * Math.min(4, Math.max(0.25, dt * 60))));   // planning keeps pace with scene time, whatever the frame rate
   S.phys.run(dt);
   for (const b of S.boards) b.update(dt);
   for (const ln of S.lines) ln.update(dt);

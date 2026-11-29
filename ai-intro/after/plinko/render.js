@@ -403,14 +403,11 @@ class Renderer {
     if (b.frameAlpha > 0.003) {
       c.save(); c.globalAlpha = A * b.frameAlpha; c.strokeStyle = COL.wall; c.lineWidth = Math.max(1, 0.03 * b.scale * ppu); c.lineCap = 'round';
       c.beginPath();
-      c.moveTo(this.X(b.left), this.Y(b.top)); c.lineTo(this.X(b.left), this.Y(b.bottom));
-      c.moveTo(this.X(b.right), this.Y(b.top)); c.lineTo(this.X(b.right), this.Y(b.bottom));
+      // the sides only round the slots: over the field the board has no visible edge
+      c.moveTo(this.X(b.left), this.Y(b.slotTop)); c.lineTo(this.X(b.left), this.Y(b.bottom));
+      c.moveTo(this.X(b.right), this.Y(b.slotTop)); c.lineTo(this.X(b.right), this.Y(b.bottom));
       for (let k = 1; k < b.nb; k++) { const x = this.X(b.left + k * b.bw); c.moveTo(x, this.Y(b.slotTop)); c.lineTo(x, this.Y(b.bottom)); }
       for (let k = 0; k < b.nb; k++) if (b.floor[k].on) { c.moveTo(this.X(b.left + k * b.bw), this.Y(b.bottom)); c.lineTo(this.X(b.left + (k + 1) * b.bw), this.Y(b.bottom)); }
-      c.stroke();
-      // half-pegs in the walls: small arcs
-      c.lineWidth = Math.max(1, 0.022 * b.scale * ppu); c.beginPath();
-      for (const p of b.pegs) { const sx = this.X(p.x), sy = this.Y(p.y), r = p.r * ppu; const inward = p.x < b.x ? 1 : -1; c.moveTo(sx, sy - r); c.arc(sx, sy, r, -Math.PI / 2, Math.PI / 2, inward < 0); }
       c.stroke();
       c.restore();
     }

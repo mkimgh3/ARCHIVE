@@ -145,7 +145,8 @@ void main(){
   o = vec4(max(col, 0.0), 1.0);
 }`;
 
-const POST_DEFAULT = { amount: 1, bloom: 1, trail: 0.55, scan: 0.15, grain: 0.035, vignette: 1, fringe: 0.6, soft: 0.5, fade: 0 };
+// streak: the short trail drawn behind every moving ball and token (0 off, 1 normal); it is geometry, not afterglow
+const POST_DEFAULT = { amount: 1, bloom: 1, trail: 0.55, scan: 0.15, grain: 0.035, vignette: 1, fringe: 0.6, soft: 0.5, fade: 0, streak: 1 };
 AF.POST_DEFAULT = POST_DEFAULT;
 
 class Renderer {
@@ -225,7 +226,7 @@ class Renderer {
     }
     return true;
   }
-  clearTrails() { this._clearPers = true; }
+  clearTrails() { this._clearPers = true; this._streakGen = (this._streakGen || 0) + 1; }
   // ---- frame ----
   begin(cam) {
     const c = this.ctx;
@@ -454,6 +455,9 @@ class Renderer {
       if (b.x < v.x0 - 0.2 || b.x > v.x1 + 0.2 || b.y < v.y0 - 0.2 || b.y > v.y1 + 0.2) continue;
       const col = b.color || COL.rain; let g = groups.get(col); if (!g) groups.set(col, (g = [])); g.push(b);
     }
+    // short streaks behind moving bodies: each keeps its last few positions (one sample per drawn frame)
+    const sk = this.post.streak ?? 1;
+    if (sk > 0.01) this.streaks(phys, groups, toks, sk);
     c.save();
     groups.forEach((g, col) => {
       if (!g.length) return;
@@ -463,6 +467,49 @@ class Renderer {
     });
     c.restore();
     for (const b of toks) this.token(b);
+  }
+  // Streaks: a fading line through each body's recent positions. Rain streaks are batched by colour in three bands
+  // (newest brightest); token streaks are wider and warm. A body that stops, is pinned or has landed loses its
+  // streak over a few frames; a camera jump clears them all.
+  streaks(phys, groups, toks, sk) {
+    const c = this.ctx, ppu = this.view.ppu, N = 7, gen = this._streakGen || 0;
+    const push = (b) => {
+      let tr = b._tr;
+      if (!tr || tr.gen !== gen) tr = b._tr = { gen, xs: new Float32Array(2 * N), n: 0, i: 0 };
+      const still = b.pin || b.landed || (b.vx * b.vx + b.vy * b.vy) < 0.02;
+      if (still) { if (tr.n > 0) tr.n--; return tr; }
+      tr.xs[2 * tr.i] = b.x; tr.xs[2 * tr.i + 1] = b.y; tr.i = (tr.i + 1) % N; if (tr.n < N) tr.n++;
+      return tr;
+    };
+    const pt = (tr, k) => { const j = (tr.i - 1 - k + 2 * N) % N; return [this.X(tr.xs[2 * j]), this.Y(tr.xs[2 * j + 1])]; };
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    // rain
+    groups.forEach((g, col) => {
+      if (!g.length) return;
+      const r0 = g[0].r * ppu;
+      c.strokeStyle = col; c.lineWidth = Math.max(0.8, r0 * 1.3);
+      for (let band = 0; band < 3; band++) {
+        c.globalAlpha = sk * [0.42, 0.22, 0.1][band]; c.beginPath();
+        for (const b of g) {
+          const tr = push(b); const k0 = band * 2, k1 = Math.min(tr.n - 1, k0 + 2);
+          if (tr.n < 2 || k1 <= k0) continue;
+          let [x, y] = pt(tr, k0); c.moveTo(x, y);
+          for (let k = k0 + 1; k <= k1; k++) { [x, y] = pt(tr, k); c.lineTo(x, y); }
+        }
+        c.stroke();
+      }
+    });
+    // tokens
+    for (const b of toks) {
+      const tr = push(b); if (tr.n < 2 || (b.alpha ?? 1) < 0.05) continue;
+      const R = (b.shape ? b.shape.R : b.R ?? 0.065) * (b.scale ?? 1) * ppu;
+      for (let k = 0; k < tr.n - 1; k++) {
+        const [x0, y0] = pt(tr, k), [x1, y1] = pt(tr, k + 1), f = 1 - k / (N - 1);
+        c.globalAlpha = sk * (b.alpha ?? 1) * 0.3 * f * f; c.strokeStyle = b.color || '#ffd9a8'; c.lineWidth = Math.max(1, R * 1.25 * (0.4 + 0.6 * f));
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+      }
+    }
+    c.restore();
   }
   // a lumpy token. b: { x, y, th, shape | vec+R, morph (0 circle → 1 lumpy), scale, alpha, lit, tok (id), showId,
   // idUpright, tag (text beside it when small), color }
@@ -498,7 +545,7 @@ class Renderer {
     c.fill();
     if (rpx > 5) { c.strokeStyle = lit ? 'rgba(255,244,228,0.9)' : 'rgba(255,236,210,0.5)'; c.lineWidth = Math.max(0.8, rpx * 0.045); c.stroke(); }
     // the id, in VT323, printed on the body (turns with it unless idUpright)
-    const showId = b.showId ?? true, ida = b.idAlpha ?? 1;
+    const showId = b.showId ?? this.showIds ?? true, ida = b.idAlpha ?? 1;   // ids only where the scene shows them (s1)
     if (showId && b.tok !== undefined && rpx >= 9 && ida > 0.01) {
       const s = String(b.tok), size = Math.min(rpx * 0.95, (rpx * 1.62) / Math.max(1, measure(s, 'mono', 400)));
       c.translate(sx, sy); if (!b.idUpright) c.rotate(-th);

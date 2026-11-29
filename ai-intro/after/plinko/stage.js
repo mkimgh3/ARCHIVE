@@ -336,6 +336,8 @@ function render(time, dt) {
   R.camSpeed = S.cam.speed;
   if (S.cam.jumped) { R.clearTrails(); S.cam.jumped = false; }
   Object.assign(R.post, S.post);
+  // token ids are printed on the balls only in the tokens beat (and dev scenes) unless a scene sets S.ids
+  R.showIds = S.ids ?? (def.ids ?? (def.id === 's1' || !!def.dev));
   R.post.fade = 1 - (1 - clamp(S.post.fade)) * (1 - clamp(ST.trFade));
   R.begin(S.cam);
   if (def.under) guard(() => def.under(S, R), 'under');

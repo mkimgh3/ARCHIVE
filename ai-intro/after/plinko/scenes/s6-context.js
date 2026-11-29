@@ -632,7 +632,17 @@ AF.scene({
     // 4. the rain thins; the field settles on the conversation's drifted field; hold on the wall of text
     S.at(SETTLE, () => { K.nudge = 0; K.nudgeAll = false; B.stopTraining(); B.setField(CTX.DRIFT, 1.2, ease.io); });
   },
-  update(S, t, dt) { CTX.update(S, dt); },
+  update(S, t, dt) {
+    CTX.update(S, dt);
+    // close-up tokens that drop out of the close-up's frame (or come to rest on a flap) fade away quietly, so none sits
+    // and then jumps when the engine nudges it on
+    if (S.t < 13.4) for (const b of S.phys.balls) {
+      if (!b.cu || !b.alive || b._fading) continue;
+      const still = b._sx !== undefined && Math.hypot(b.x - b._sx, b.y - b._sy) < 0.002 ? (b._st = (b._st || 0) + dt) : (b._st = 0);
+      b._sx = b.x; b._sy = b.y;
+      if (b.y < S.cam.y - S.cam.span / 2 - 0.4 || still > 0.7) { b._fading = true; S.anim(0.45, (k) => { b.alpha = 1 - k; }, ease.lin, () => { b.alive = false; }); }
+    }
+  },
   draw(S, R) {
     if (S.prevDraw) { try { S.prevDraw(S, R); } catch (e) { S.prevDraw = null; } }
     CTX.draw(S, R);

@@ -297,7 +297,8 @@ CTX.dropWord = (S, w, o = {}) => {
     if (col.p) { ex = clamp(sx + S.rand(-0.12, 0.12), B.left + 0.22, B.right - 0.22); cx = (sx + ex) / 2; cy = (sy + ey) / 2; dur = 0.3 + 0.05 * Math.abs(sy - ey); fall = true; }
     else {
       ex = B.left + 0.3 + clamp((sx - col.x0) / col.w) * (B.W - 0.6) + S.rand(-0.2, 0.2); ex = clamp(ex, B.left + 0.22, B.right - 0.22);
-      cx = (sx + ex) / 2; cy = Math.max(sy, ey) + 1.6 + 0.08 * Math.abs(ex - sx); dur = 0.62 + 0.025 * Math.hypot(ex - sx, ey - sy); fall = false;
+      // a low toss: the arc's control point stays under the top of the frame
+      cx = (sx + ex) / 2; cy = Math.min(B.top + 1.35, Math.max(sy, ey) + 0.9); dur = 0.62 + 0.025 * Math.hypot(ex - sx, ey - sy); fall = false;
     }
     CTX.flier(S, { x0: sx, y0: sy, x1: ex, y1: ey, cx, cy, dur: dur * (o.durK ?? 1), fall, delay: (o.delay ?? 0) + q * 0.035,
       color: o.color || (w.who === 'user' ? CTX.USER_RAIN : CTX.AI_RAIN), r: B.rainR, ball: { round: o.round, who: w.who, ...(o.ball || {}) }, done: o.onBall });
@@ -372,11 +373,22 @@ CTX.update = (S, dt) => {
       f.x = m * m * f.x0 + 2 * m * e * f.cx + e * e * f.x1; f.y = m * m * f.y0 + 2 * m * e * f.cy + e * e * f.y1;
       if (k >= 1) {
         f.dead = true;
-        const b = S.phys.ball({ x: f.x1, y: f.y1, vx: S.rand(-0.25, 0.25), vy: -1.2, r: f.r, color: f.color, ...f.ball });
+        const b = S.phys.ball({ x: f.x1, y: f.y1, vx: S.rand(-0.25, 0.25), vy: -1.2, r: f.r, color: f.color, bornT: S.t, ...f.ball });
         if (f.done) f.done(b);
       }
     }
     K.fliers = K.fliers.filter((f) => !f.dead);
+  }
+  // the odd ball caught in a cup of two flaps: a nudge after a while, and gone if it's still there
+  K.watch = (K.watch || 0) + dt;
+  if (K.watch > 0.25) {
+    K.watch = 0;
+    for (const b of S.phys.balls) {
+      if (b.bornT === undefined || b.landed || !b.alive) continue;
+      const age = S.t - b.bornT;
+      if (age > 6) b.alive = false;
+      else if (age > 3.6 && !b._kicked) { b._kicked = true; b.tx = null; b.sg = 0; b.steer = 0; b.vx += S.rand(-1.6, 1.6); b.vy += 1.4; }
+    }
   }
   // writers
   for (const W of K.writers) {
@@ -511,6 +523,7 @@ AF.scene({
     }
     if (!S.boards.length) s5Fallback(S);
     const B = (S.B = (E && E.B && S.boards.includes(E.B) ? E.B : CTX.mainBoard(S)));
+    S.prevDraw = E && typeof E.draw === 'function' ? E.draw : null;   // s5's apparatus (chutes), fading with its boards
     CTX.adopt(S, B);
     S.phys.speed = 4.2;
     const olds = S.boards.filter((b) => b !== B), lines = S.lines.slice(), bodies = S.phys.balls.slice();
@@ -519,7 +532,7 @@ AF.scene({
       for (const b of olds) b.alpha = (b._a0 ?? (b._a0 = b.alpha)) * (1 - k);
       for (const L of lines) L.alpha = (L._a0 ?? (L._a0 = L.alpha)) * (1 - k);
       for (const b of bodies) if (b.kind === 1) b.alpha = (b._a0 ?? (b._a0 = b.alpha ?? 1)) * (1 - k);
-    }, ease.sine, () => { for (const b of olds) b.remove(); for (const L of lines) L.visible = false; for (const b of bodies) b.alive = false; }));
+    }, ease.sine, () => { for (const b of olds) b.remove(); for (const L of lines) L.visible = false; for (const b of bodies) b.alive = false; S.prevDraw = null; }));
     for (const b of bodies) if (b.kind === 0) b.alive = false;
     S.at(0.7, () => B.setLabels(CTX.SLOTS, { stagger: 0.04 }));
     S.postTo({ trail: 0.55, bloom: 1 }, 1);
@@ -570,7 +583,10 @@ AF.scene({
     S.at(SETTLE, () => { K.nudge = 0; K.nudgeAll = false; B.stopTraining(); B.setField(CTX.DRIFT, 1.2, ease.io); });
   },
   update(S, t, dt) { CTX.update(S, dt); },
-  draw(S, R) { CTX.draw(S, R); },
+  draw(S, R) {
+    if (S.prevDraw) { try { S.prevDraw(S, R); } catch (e) { S.prevDraw = null; } }
+    CTX.draw(S, R);
+  },
 });
 
 // s6's end, rebuilt from scratch: the whole conversation in the column, the drifted field, the wide camera

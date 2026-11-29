@@ -104,8 +104,12 @@ body.plinko #gl, body.plinko #year, body.plinko .date, body.plinko .panel { visi
 <div id="hint"><span>Press → or tap for the next step</span></div>
 <script>
 window.SCREENS = {
-  // the first picture, full screen; date: 'today' is the day the page is shown, or set a 'YYYY-MM-DD'
-  today: { image: 'media/news/today.jpg', date: 'today' },
+  // the first picture, full screen; date: 'today' is the day the page is shown, or set a 'YYYY-MM-DD'.
+  // camera: the room, live, instead of the photo (livecam.js): the camera whose name has this in it ('logitech'
+  // also finds Logitech's own model names), true for any camera, false for the photo only. mirror: like a mirror.
+  // When the camera fails, today's screen shows a frame saved from the start of the talk; the photo only if no
+  // frame has been saved yet.
+  today: { image: 'media/news/today.jpg', date: 'today', camera: 'logitech', mirror: true },
 
   // the paper's day: where the camera ends up
   paper: '2017-06-12',
@@ -114,7 +118,7 @@ window.SCREENS = {
   paperAbstract: '',
   paperIntro: '',     // likewise the introduction's first paragraph (left empty, a paraphrase shows)
   // the titles under each date (what happened that day)
-  todayTitle: 'Today’s news',
+  todayTitle: 'Right now',
   elizaTitle: 'ELIZA, the first chatbot',
   nnTitle: 'A neural network learns to see cats',
   word2vecTitle: 'word2vec: words become numbers',
@@ -145,6 +149,7 @@ window.SCREENS = {
 // each one's average colour, and where its sharper copy is in near-N.jpg.
 window.NEWS_WALL = {"years":[2017,2026],"last":"2026-11-27","tile":[64,48],"cols":16,"rows":24,"near":{"tile":[192,144],"cols":10,"rows":10,"pages":3,"days":{"2017-02-08":0,"2017-02-09":1,"2017-02-10":2,"2017-02-11":3,"2017-02-12":4,"2017-02-13":5,"2017-02-14":6,"2017-02-15":7,"2017-02-16":8,"2017-03-08":9,"2017-03-09":10,"2017-03-10":11,"2017-03-11":12,"2017-03-12":13,"2017-03-13":14,"2017-03-14":15,"2017-03-15":16,"2017-03-16":17,"2017-04-08":18,"2017-04-09":19,"2017-04-10":20,"2017-04-11":21,"2017-04-12":22,"2017-04-13":23,"2017-04-14":24,"2017-04-15":25,"2017-04-16":26,"2017-05-08":27,"2017-05-09":28,"2017-05-10":29,"2017-05-11":30,"2017-05-12":31,"2017-05-13":32,"2017-05-14":33,"2017-05-15":34,"2017-05-16":35,"2017-06-08":36,"2017-06-09":37,"2017-06-10":38,"2017-06-11":39,"2017-06-13":40,"2017-06-14":41,"2017-06-15":42,"2017-06-16":43,"2017-07-08":44,"2017-07-09":45,"2017-07-10":46,"2017-07-11":47,"2017-07-12":48,"2017-07-13":49,"2017-07-14":50,"2017-07-15":51,"2017-07-16":52,"2017-08-08":53,"2017-08-09":54,"2017-08-10":55,"2017-08-11":56,"2017-08-12":57,"2017-08-13":58,"2017-08-14":59,"2017-08-15":60,"2017-08-16":61,"2017-09-08":62,"2017-09-09":63,"2017-09-10":64,"2017-09-11":65,"2017-09-12":66,"2017-09-13":67,"2017-09-14":68,"2017-09-15":69,"2017-09-16":70,"2017-10-08":71,"2017-10-09":72,"2017-10-10":73,"2017-10-11":74,"2017-10-12":75,"2017-10-13":76,"2017-10-14":77,"2017-10-15":78,"2017-10-16":79,"2026-06-01":80,"2026-06-02":81,"2026-06-03":82,"2026-06-04":83,"2026-06-05":84,"2026-06-06":85,"2026-06-07":86,"2026-06-08":87,"2026-06-09":88,"2026-06-10":89,"2026-06-11":90,"2026-06-12":91,"2026-06-13":92,"2026-06-14":93,"2026-06-15":94,"2026-06-16":95,"2026-06-17":96,"2026-06-18":97,"2026-06-19":98,"2026-06-20":99,"2026-06-21":100,"2026-06-22":101,"2026-06-23":102,"2026-06-24":103,"2026-06-25":104,"2026-06-26":105,"2026-06-27":106,"2026-06-28":107,"2026-06-29":108,"2026-06-30":109,"2026-07-01":110,"2026-07-02":111,"2026-07-03":112,"2026-07-04":113,"2026-07-05":114,"2026-07-06":115,"2026-07-07":116,"2026-07-08":117,"2026-07-09":118,"2026-07-10":119,"2026-07-11":120,"2026-07-12":121,"2026-07-13":122,"2026-07-14":123,"2026-07-15":124,"2026-07-16":125,"2026-07-17":126,"2026-07-18":127,"2026-07-19":128,"2026-07-20":129,"2026-07-21":130,"2026-07-22":131,"2026-07-23":132,"2026-07-24":133,"2026-07-25":134,"2026-07-26":135,"2026-07-27":136,"2026-07-28":137,"2026-07-29":138,"2026-07-30":139,"2026-07-31":140,"2026-08-01":141,"2026-08-02":142,"2026-08-03":143,"2026-08-04":144,"2026-08-05":145,"2026-08-06":146,"2026-08-07":147,"2026-08-08":148,"2026-08-09":149,"2026-08-10":150,"2026-08-11":151,"2026-08-12":152,"2026-08-13":153,"2026-08-14":154,"2026-08-15":155,"2026-08-16":156,"2026-08-17":157,"2026-08-18":158,"2026-08-19":159,"2026-08-20":160,"2026-08-21":161,"2026-08-22":162,"2026-08-23":163,"2026-08-24":164,"2026-08-25":165,"2026-08-26":166,"2026-08-27":167,"2026-08-28":168,"2026-08-29":169,"2026-08-30":170,"2026-08-31":171,"2026-09-01":172,"2026-09-02":173,"2026-09-03":174,"2026-09-04":175,"2026-09-05":176,"2026-09-06":177,"2026-09-07":178,"2026-09-08":179,"2026-09-09":180,"2026-09-10":181,"2026-09-11":182,"2026-09-12":183,"2026-09-13":184,"2026-09-14":185,"2026-09-15":186,"2026-09-16":187,"2026-09-17":188,"2026-09-18":189,"2026-09-19":190,"2026-09-20":191,"2026-09-21":192,"2026-09-22":193,"2026-09-23":194,"2026-09-24":195,"2026-09-25":196,"2026-09-26":197,"2026-09-27":198,"2026-09-28":199,"2026-09-29":200,"2026-09-30":201,"2026-10-01":202,"2026-10-02":203,"2026-10-03":204,"2026-10-04":205,"2026-10-05":206,"2026-10-06":207,"2026-10-07":208,"2026-10-08":209,"2026-10-09":210,"2026-10-10":211,"2026-10-11":212,"2026-10-12":213,"2026-10-13":214,"2026-10-14":215,"2026-10-15":216,"2026-10-16":217,"2026-10-17":218,"2026-10-18":219,"2026-10-19":220,"2026-10-20":221,"2026-10-21":222,"2026-10-22":223,"2026-10-23":224,"2026-10-24":225,"2026-10-25":226,"2026-10-26":227,"2026-10-27":228,"2026-10-28":229,"2026-10-29":230,"2026-10-30":231,"2026-10-31":232,"2026-11-01":233,"2026-11-02":234,"2026-11-03":235,"2026-11-04":236,"2026-11-05":237,"2026-11-06":238,"2026-11-07":239,"2026-11-08":240,"2026-11-09":241,"2026-11-10":242,"2026-11-11":243,"2026-11-12":244,"2026-11-13":245,"2026-11-14":246,"2026-11-15":247,"2026-11-16":248,"2026-11-17":249,"2026-11-18":250,"2026-11-19":251,"2026-11-20":252,"2026-11-21":253,"2026-11-22":254,"2026-11-23":255,"2026-11-24":256,"2026-11-25":257,"2026-11-26":258,"2026-11-27":259}},"avg":{"2017":"606564727d965d7c997d8b98b5b5bc9b948b7e787d9092938d8d8b43484664696f74767ba4a5a77f75708a98a27277729786727d7ea3717474676a648b8e856b829f989a995756628d6f6aad9883507a8c3e36387e756d9d9c9889888669636487807e747d7f5d5a646d62523f362f8a89a4aea5a46554545c696e868983a98b7c5c4b44395c71422f28ae9188908c858e8e8a615d5a98816b6476816d3921c1b4a57c777231597d64949b8da1b3282625------------------4a4a4a5f6b54789197a3a09cafafb0616368362935878d92493b35736c615272823b41468d7963935f6194887c5f4f506b5c39878787a083668a909e2c2c55b6c2c8605144859f9d82848c8e9eac758491ac93877d8dacacbcbf6f90ad2a3b2a763f2fa0876a957e7799847a98999a3534349ba2a07c838a5c5054908d7d60706b9798917983827a7877808b92908f838572606d8fa16764699ca09f749abe6d636a96937ac1a7a2b6b8bc9d7754a78a846069515f7a88------514a3e738590a695639a9ea6605f5c94a2a6b28f8690938ccabcb4c2b9ba868186805f4f7f75906e91a3697c8a4c6031816d69878c8c72685e5d61597c8b99544e4d85818ab39c8772929f717e88c2cde1686a71a2a2a2765a55acacab4e47537e78795459697357794444398696a151575b8b8d96464f586a6765866b62------6a767f7e7d7ea8a8a9a180797a88966e6b6193959a706b4c8c9f8688686668696e65616269625d6495de7468668f7c76968e904f4387------3f261b5d64718479747d8c8b757870764f4859625b82878933343e7275797f7c849d9c9d647772a6a79d88857e9f9990878274848c85565e62212b2e686d786a5642816e598d987d726f6f8c8c888d8d8d7b74797d613e7b899fa9aaad8b887c77848d4e5160686b65b9b8b8909398757959878b81c1c5c17b7f7f908b828860524d3f317f6860977f8d69534f585c562e2414917269919690403f40485d54939295a39385676b6a524a458787867070666c635a55403174594c9f8293815352a7a8b36d726d4543357477808c8c8c8f91957b7b7b656b708886866c6b656053446b6e55506047907c66807f7f858689503e37767e6e9098b58e8c949bb2c3ad8263a4928874766b897673c1b8b578706a7c6e62------332a1f767a7d8b91905e6e7ba8844c914f4fb3bfbe5f5a55969a9b505c6bae8b6ec9cccc59575e7878797f73826764679f4f4494755c5f7167998d7b918373957c718194aa838986b6b3b7b88160aea2a86f686496866c7d8c9f706e6ec2c2c2595859686438b2a9a06c67609d7b5f9a84657d5c54b598829b968b7686607b7a7a8a797e8482823a2f2462645f735e4f738794544c686e68752927266966696b594868635c6b4f436f6a5ea5aab48265537c716194adca------76777a5148427884956f6d6b8184857379817978828b766a7d6964906741905d48617e8a576671a5807b8574716f765f646366aa806d60615c90736c787c88634945595156898d896366697971657e8aa85c6d77cfd2d37f8484a26d5a","2026":"7d77726b746f634c452a27276b82a38d7f7e5f465a8c7158a4a78e74808f7171728f6257564a40958e8293776b797470727172a1938a8d929a7873792b2a29929191979ba22e4066816e66282b2a867f77af8a7c7996acafafb85f82a05b3f32654436897982777e8b828283999c9e58524ead8780433b4863625f735e5d4e4237787d74998675c9ae9e857f7b6a6a6a8f8b86916377adb5b5777e88968e8c8c6b58624d494a52576b6c63b6b7b96a5558------------------5f4b3b9a9da77d71657173727592b14847478e8b939db2c77e7069784c3fa887757976768082849a7e75748591a87c639f9d9c524e506558533c393b8a86879593989ea5a74f2d1d8882827f635f7b6e5e6c6f776f7276594b466f8fb543628cabb5c266798e7d64568a8b8a71697580878c654a287c767e8b8b89504b47887f8052545289796ccac2b4777578898d867b7970979b987a79708b757395848a6e7270717462b6a1b08f5761898a8b644340876e5b75746f------88705d584c4f96725d919da16a605c9d6c6899a2ad555352a892726d758f7764656b819d956c585e62885185a999918462536f5d50418376736a665a716d7468717a4a453f7e746f584447853162a8988c78694b998e8595a1a34c4646b8a18c7b77695b4d487f604e6b635f8b7b4e7c7471afa7aa817d8293999c59635aa79a938367686d5a568fa4b8845052d1b2ad9a846d6e78777b73668a6b56a9a59671666172584f81726f7f7370807f7baab5c37574655b5c5d------82858da1a1b1706a4f888f9d6c7765776c6e6d614e7c5a4f74829f8585807d856c718babbca5b18d938f6e828c8e8b8f7c8284a5a5a5baa3956555587083926f605d85716aa18d867c8eaa6b606d666a598e8f8a5d54518d887dac85675e5b4b6370835f66769087747b7b7b512c1f8b8a63627c87b5cfe26a6e799c9f9e412c18595c61a9b3af917c6c84929aa29096c0af959a9da570726a6264616966616c67651e3c5e7b7b7b534c4ea19581aea29c8885764a160a4e4c65aea09d7884995757579ea6a563656c959da5787071b0b2bb5c595c8c89817538119b9da39aa8b17a5657908d888a8d92b2adaf7c805098735da57a6a2a363c513226c9d4dfa1a39caa9b8e9e9c9a796e8658585c7a76754e5050------4d82b6797879636855505160948c6a8393a1575b4f4e4e587e6b5d90938c9ea0a16c686a596978626063515b5389867ba5877569717c4a6790656662706a647a73585370847575757e8d935d595ab3a69f4a5f6f674246b2a397665647524b3e7b825a47372b937b73938a85847678a19595a194887b5d42746a755444338e7a6f777875838179878d7f6d7173648cbe666f5b0c0b0b717c83626d5d788286868185836168615f4f6262607c819a------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------"}};
 </script>
+<script src="livecam.js"></script>
 <!-- The plinko layer: what happens inside the ChatGPT screen once the camera has dived into it. Plain scripts sharing
      window.AF, loaded before the opening so that its beats can follow the opening's. A file that is not there yet
      simply doesn't load, and the opening plays on without it. -->
@@ -2599,9 +2604,12 @@ function initScene() {
   V = { wall: G.vao(wallData), hero: G.vao(heroData), live: G.vao(liveData), eliza: G.vao(elizaData), w2v: G.vao(w2vData), gpt: G.vao(gptData), nn: G.vao(nnData) };
   heroAspect = 16 / 9;
 
-  // today's photo, when it is there
+  // today's screen: the room, live through the camera (livecam.js, handed over in render()), with a frame saved from
+  // the start of the talk while the camera starts and if it fails; today's photo only if there's neither
   const todaySrc = (CFG.today && CFG.today.image) || 'media/news/today.jpg';
-  loadImage(todaySrc).then((img) => {
+  if (window.LIVECAM && CFG.today && CFG.today.camera !== undefined && CFG.today.camera !== false) {
+    window.LIVECAM.init({ camera: CFG.today.camera, mirror: CFG.today.mirror !== false, photo: todaySrc });
+  } else loadImage(todaySrc).then((img) => {
     if (!img) { console.info(`No picture at ${todaySrc} yet: today shows a stand-in.`); return; }
     upload(T.hero, img, true);
     heroAspect = img.naturalWidth / img.naturalHeight;
@@ -3298,6 +3306,17 @@ function render(dt, now) {
     if (updateW2v(wt)) upload(T.w2v, w2vCv, true, true);
     if (updateGpt(gt)) upload(T.gpt, gptCv, true, true);
     if (updateNN(nt)) upload(T.nn, nnCv, true, true);
+    // today's screen: the camera's newest frame while the screen can be seen (or the saved frame, if it fails)
+    if (window.LIVECAM) {
+      const hv = lerpRect({ x: 0, y: 0, w: VW, h: VHp }, cellRect(cam, heroXY), fit);
+      const seen = hv.w > 4 && hv.x < VW && hv.x + hv.w > 0 && hv.y < VHp && hv.y + hv.h > 0;
+      const pic = window.LIVECAM.pull(seen, fit);
+      if (pic) {
+        upload(T.hero, pic.canvas, true, !pic.resized);
+        heroAspect = pic.aspect;
+        if (pic.avg) { heroData.set(pic.avg, 10); gl.bindBuffer(gl.ARRAY_BUFFER, V.hero.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, heroData); }
+      }
+    }
 
     // motion blur: several exposures between the last frame's camera and this one's
     let n = 1;
@@ -3406,7 +3425,7 @@ function render(dt, now) {
     const ci = cur < 0 ? BEATS.length - 1 : cur;
     hudRows.forEach((r, i) => r.classList.toggle('on', i === ci));
     const b = BEATS[ci];
-    hudLine.textContent = `${b.id}  ${(b.u * 100).toFixed(0)}%${b.mode === 'auto' ? `  ${b.t.toFixed(1)}s` : ''}\n`;
+    hudLine.textContent = `${b.id}  ${(b.u * 100).toFixed(0)}%${b.mode === 'auto' ? `  ${b.t.toFixed(1)}s` : ''}\n${window.LIVECAM ? window.LIVECAM.status() + '\n' : ''}`;
   }
 }
 

@@ -39,7 +39,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
       const s = k * (Tf + Tw);
       if (s < Tf) { const tau = s * sp, e = U.smooth(s / Tf); b.x = lerp(x0, pose.x, e); b.y = Math.max(pose.y, y0 + vy * tau - (G * tau * tau) / 2); b.th = lerp(th0 + w0 * tau, th1, e); }
       else { const q = s - Tf; b.x = pose.x; b.y = pose.y; b.th = th1 + A * Math.exp(-q / 0.09) * Math.sin((TAU * q) / 0.17); }
-    }, ease.lin, () => { b.x = pose.x; b.y = pose.y; b.th = th1; b.vx = b.vy = b.w = 0; b.settled = true; });
+    }, ease.lin, () => { b.x = pose.x; b.y = pose.y; b.th = pose.th; b.vx = b.vy = b.w = 0; b.settled = true; });   // (pose.th itself: the end state's exact angle)
   };
   // tokens resting in slots, rebuilt for an end state: [{ id, k, wn }] → bodies (pinned, landed)
   K.restTokens = (S, B, list) => list.map((o) => {
@@ -75,8 +75,9 @@ if (!AF.tokKit) AF.tokKit = (() => {
   // copy of the board whose flaps swing on their springs when hit (only the flaps in motion are integrated), a few rows
   // at a time with fresh randomness, keeping runs that head for the slot (as the engine's planner does). The token then
   // replays its run exactly, and the flaps it touched replay their recorded swing with it, so what you see is what was
-  // run (no ball passes through a flap or rests on thin air). Runs are thrown away if the token touches a side wall
-  // over the field (the walls are invisible there) or sits still for long (it would look stuck).
+  // run (no ball passes through a flap or rests on thin air). The private copy is built from the board's own options,
+  // so on an endless field (ext) it carries the outer flaps too and runs may wander out over them. Runs are thrown away
+  // if the token touches a side wall over the field (invisible) or sits still for long (it would look stuck).
   // K.plan(S, B, src, k, { maxStall }) → job { ready, failed, path, tries, release(body) }; the scene calls K.work(S)
   // in update().
   // tries, each leaning harder or searching wider; the last one (rare: a slot against a wall) may touch a wall rather
@@ -133,7 +134,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
       stepW(W, b, h);
       xy.push(b.x, b.y, b.th);
       for (let j = 0; j < b.hits.length; j += 3) {
-        if (!walls && (b.hits[j] === WL[0] || b.hits[j] === WL[1]) && b.y > yS) { W.rej.wall++; return null; }   // an invisible wall: no
+        if (!walls && (b.hits[j] === WL[0] || b.hits[j] === WL[1]) && b.y > yS) { W.rej.wall++; return null; }   // an invisible wall (far out on an endless field): no
         evs.push({ i, c: W.map.get(b.hits[j]), vn: b.hits[j + 1], rn: b.hits[j + 2], dw: 0 });
       }
       for (let j = 0; j < b.spins.length; j += 2) evs.push({ i, c: W.map.get(b.spins[j]), vn: 0, rn: 0, dw: b.spins[j + 1] });
@@ -164,8 +165,8 @@ if (!AF.tokKit) AF.tokKit = (() => {
   }
   function* planGen(W, st, k, o) {
     const B2 = W.B2, h = 0.006, cut = o.cut ?? 4 * B2.DY, KC = o.k ?? 6, KF = o.kf ?? 14, yL = B2.fieldBottom, maxN = Math.ceil((o.maxT ?? 7) / h), slow = o.slow ?? 0.12;
-    // aim for the slot's middle, or a little inside it for a slot against a side (leaning at a wall only finds the wall)
-    const tx = B2.binX(k) + (k === 0 ? 0.12 : k === B2.nb - 1 ? -0.12 : 0) * B2.scale;
+    // aim for the slot's middle; a slot at the core's edge aims a touch inward (a lean past it only finds a filler slot)
+    const tx = B2.binX(k) + (k === 0 ? 0.06 : k === B2.nb - 1 ? -0.06 : 0) * B2.scale;
     let budget = o.budget;
     const x0 = st.x, y0 = st.y, aim = (y) => (y <= yL ? tx : tx + (x0 - tx) * Math.pow(clamp((y - yL) / Math.max(1e-6, y0 - yL)), 1.3));
     function* go(s, sn) {
@@ -177,7 +178,7 @@ if (!AF.tokKit) AF.tokKit = (() => {
         const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h, o.maxStall ?? 0.9, !!o.walls);
         yield;
         if (!r) continue;
-        if (r.hit) { if (r.hit[1] === k) return [r]; continue; }
+        if (r.hit) { if (r.hit[0] === W.B2.lander && r.hit[1] === k) return [r]; continue; }   // (a filler slot past the side is a miss)
         if (!fin) cands.push({ r, sn: snap(W), d: Math.abs(r.b.x - aim(r.b.y)) + slow * (r.xy.length / 3) * h });
       }
       cands.sort((p, q) => p.d - q.d);
@@ -294,7 +295,7 @@ AF.scene({
       tok.wn = i; S.toks[i] = tok;
     }));
     // 2. the first ball, close and a little slow, steered by the coloured flaps
-    S.at(T.look, () => { K.follow(S, S.toks[0], { w: 3.0, h: 3.4, dy: -0.5, dur: 1.1, lam: 5, x1: B.left - 0.15, x2: B.right + 0.15 }); S.postTo({ trail: 0 }, 0.6); });
+    S.at(T.look, () => { K.follow(S, S.toks[0], { w: 3.0, h: 3.4, dy: -0.5, dur: 1.1, lam: 5, x1: B.left - B.ext, x2: B.right + B.ext }); S.postTo({ trail: 0 }, 0.6); });
     S.at(T.d1 - 0.05, () => { S.phys.speed = 1.8; });
     S.at(T.d1, () => S.jobs[0].release(S.toks[0]));
     S.at(T.back, () => {
@@ -315,6 +316,8 @@ AF.scene({
   update(S, t, dt) {
     K.work(S);
     K.followStep(S, dt);
+    // the last slot lights finish fading before the end (the end state, rebuilt by the next scene, has none)
+    if (t > SEC - 0.8) for (let k = 0; k < S.B.nb; k++) S.B.glow[k] = Math.max(0, S.B.glow[k] - dt * 1.6);
   },
 });
 })();

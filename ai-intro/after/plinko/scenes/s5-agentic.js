@@ -14,7 +14,7 @@ if (!AF.S45) AF.S45 = (() => {
   const { clamp, lerp, ease, TAU } = U;
   const H = {};
   // the story's main board, sentence line and whole-board view (story.js BOARD / LINE / standard view)
-  H.mainBoard = (S, o = {}) => S.board(Object.assign({ x: 0, y: 0, slots: ST.SLOTS, field: AF.FIELD.trained }, o, ST.BOARD));
+  H.mainBoard = (S, o = {}) => H.edgeDividers(S.board(Object.assign({ x: 0, y: 0, slots: ST.SLOTS, field: AF.FIELD.trained }, o, ST.BOARD)));
   H.stdLine = (S, B) => S.line({ x: 0, y: B.top + ST.LINE.dy, size: ST.LINE.size, maxW: ST.LINE.maxW, align: 'left', valign: 'bottom' });
   H.stdView = (B) => ({ x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 });
   // ---- legibility lens for the sentence line ----
@@ -99,6 +99,28 @@ if (!AF.S45) AF.S45 = (() => {
     if (tok.still > 0.06 || tok.sT > 1.6) { H.settleTo(S, tok, B, tok.landed.k); return true; }
     return false;
   };
+  // the endless field's outer flaps, filler floors/dividers and filler landers in or out of the physics (as
+  // Board.setExt, which also catches the core floors: every collider carries a numeric .ext, its reach). Drawing
+  // still follows B.extAlpha.
+  H.setExt = (B, on) => {
+    on = !!on;
+    for (const f of B.flaps) if (f.ext === true) f.c.on = on;
+    B.floor.slice(B.nb).forEach((c) => { c.on = on; });
+    B.dividers.slice(B.nb - 1).forEach((c) => { c.on = on; });
+    for (const l of B.extLanders || []) l.on = on;
+    B.phys.dirty = true;
+    return B;
+  };
+  // an endless board draws its outer slot edges at x = left / right but has no collider there (its walls moved out
+  // to the far ends), so a token in an edge slot could roll through the line: put the two dividers back (in _cols,
+  // so they move and go with the board, and the planner's copy gets them too)
+  H.edgeDividers = (B) => {
+    if (B._s45div || !(B.ext > 0)) return B;
+    const P = B.phys, s = B.scale;
+    B._s45div = [P.wall(B.left, B.bottom, B.left, B.slotTop, 0.012 * s), P.wall(B.right, B.bottom, B.right, B.slotTop, 0.012 * s)];
+    B._cols.push(...B._s45div); P.dirty = true;
+    return B;
+  };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -139,6 +161,7 @@ if (!AF.S45) AF.S45 = (() => {
     const ix = S.boards.indexOf(B), P = new AF.Phys({ seed: U.hash(S.seed, 's45plan', ix) });
     const o = Object.assign({}, B.o, { x: B.x, y: B.y, field: null }); delete o.below; delete o.top;
     const C = new AF.Board(P, o);
+    if (B._s45div) H.edgeDividers(C);
     const map = new Map(); C._cols.forEach((c, i) => map.set(c, B._cols[i]));
     P.index();
     W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)) };
@@ -149,6 +172,11 @@ if (!AF.S45) AF.S45 = (() => {
   const syncRest = (W, B) => {
     for (const c of W.act) c._ka = 0; W.act.length = 0;
     B.flaps.forEach((f, i) => { const c = W.C.flaps[i].c; Object.assign(c, { rest: f.c.rest, base: f.c.rest, w: 0, hinged: f.c.hinged, K: f.c.K, C: f.c.C, I: f.c.I }); setA(c, f.c.rest); });
+    // the endless field's outer flaps and filler slots as they are now (B.setExt may have taken them out)
+    let ch = false;
+    B._cols.forEach((c, i) => { const d = W.C._cols[i]; if (d.on !== c.on) { d.on = c.on; ch = true; } });
+    (B.extLanders || []).forEach((l, i) => { W.C.extLanders[i].on = l.on; });
+    if (ch) W.P.index();
   };
   const snapW = (W) => { const s = []; for (const c of W.act) s.push(c, c.a, c.w); return s; };
   const restoreW = (W, s) => {
@@ -199,7 +227,7 @@ if (!AF.S45) AF.S45 = (() => {
         const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
         yield;
         if (!r) continue;
-        if (r.hit) { if (r.hit[1] === k) return [r]; continue; }
+        if (r.hit) { if (r.hit[0] === W.C.lander && r.hit[1] === k) return [r]; continue; }   // core slot k (not a filler slot)
         if (!fin) cands.push({ r, sn: snapW(W), d: Math.abs(r.b.x - aim(r.b.y)) + slow * (r.xy.length / 3) * h });
       }
       cands.sort((p, q) => p.d - q.d);
@@ -356,6 +384,7 @@ const slotK = (w) => A.slots.indexOf(w);
 
 AF.ends.s5 = (S) => {
   const B = H.mainBoard(S, { slots: A.slots }), L = H.lens(H.stdLine(S, B));
+  H.setExt(B, false); B.extAlpha = 0;   // the tools stand where the main board's endless field was
   L.set(A.prompt, 'normal', { instant: true });
   const n0 = L.count; L.add(A.answer, { style: 'lit', stagger: 0 }); L.snap();
   const tools = A.tools.map((tool, j) => makeTool(S, B, tool, j));
@@ -371,9 +400,12 @@ AF.ends.s5 = (S) => {
 AF.scene({
   id: 's5', title: 'Agents', sec: SEC, order: 5,
   enter(S) {
-    const E = prevEnd(S), B = (S.B = E.B), L = (S.L = H.lens(E.L));
+    const E = prevEnd(S), B = (S.B = H.edgeDividers(E.B)), L = (S.L = H.lens(E.L));
     const lower = [E.B2, E.B3].filter(Boolean), old = (E.toks || []).filter((t) => t && t.alive);
     S.tools = []; S.catchers = []; S.toks = []; S.tags = [];
+    // the main board's endless field leaves the physics now (it is still drawn) and fades out as the tools arrive in
+    // its place, so every fall is planned on the board as it will be when it happens
+    H.setExt(B, false);
 
     // ---- 1. the lower boards fall away, back to board 1, a new question, a new vocabulary ----
     S.at(T.fade, () => {
@@ -393,6 +425,7 @@ AF.scene({
     });
 
     // ---- 2. the tools slide in at the sides, chutes draw on, the camera widens ----
+    S.at(T.tools - 0.5, () => S.anim(1.3, (k) => { B.extAlpha = 1 - k; }, ease.sine));   // the endless field makes way
     S.at(T.tools, () => {
       A.tools.forEach((tool, j) => {
         const t = makeTool(S, B, tool, j, { k: 0, a: 1, nameA: 0 }), x1 = t.TB.x, dx = t.s * 7, y = t.TB.y;

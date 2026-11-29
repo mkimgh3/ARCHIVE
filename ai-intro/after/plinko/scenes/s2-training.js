@@ -30,10 +30,13 @@ const T = {
 const PEELS = [[5.1, -0.3, 1.35], [6.55, 0.55, 1.05], [7.55, -0.95, 0.9], [8.25, 0.2, 0.8], [8.8, 1.05, 0.7], [9.25, -0.55, 0.6], [9.6, 0.85, 0.5], [9.9, -1.2, 0.45]];
 
 // ---- the wall of text: columns of paragraphs (VT323, drawn scaled to an exact 0.4 em advance) ----
-// Lines are numbered from the bottom (0) upward, endlessly; each paragraph still reads top to bottom. Only the three
-// columns over the board rain: their words peel off at the edge E (+ a ragged jitter J). The others fade out there.
+// Lines are numbered from the bottom (0) upward, endlessly; each paragraph still reads top to bottom. The columns over
+// the field (the board and its endless sides, |k| <= OVER) rain: their words peel off at the edge E (+ a ragged jitter
+// J); the others fade out there. The rain thins toward the far edges (RAINF) and only falls where the camera can see,
+// shared out so that the balls in flight stay within budget whatever the screen's shape.
 const RAIN = '#a8937a';   // the torrent's balls: a touch dimmer than the engine's rain so the field reads through
 const WALL = { size: 0.3, lh: 0.4, chars: 25, gut: 0.35, J: 0.5, side: 7, col: '#c4b7a4', hot: '#fff4e4', V0: 0.16, VMAX: 7.2, VEND: 0.45 };
+const OVER = 4, RAINF = [1, 1, 0.75, 0.5, 0.3], RAIN_W = 3.6;   // raining columns, their share of the rain, total share
 
 const boardOpts = (o) => Object.assign({ x: 0, y: 0, slots: ST.SLOTS }, o, ST.BOARD);
 const stdView = (B) => ({ x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 });
@@ -72,11 +75,12 @@ function s1End(S) {
 // ---- wall ----
 function makeWall(S, B) {
   const cw = WALL.size * 0.4, colW = WALL.chars * cw, pitch = colW + WALL.gut;
-  const W = { E: B.top - 0.15, s: -16, v: 0, alpha: 0, cw, colW, cols: [], pend: [], peel: [], taken: new Set(), pBall: 1, read: 0 };
+  const W = { E: B.top - 0.15, s: -16, v: 0, alpha: 0, cw, colW, cols: [], pend: [], peel: [], taken: new Set(), pBall: 1, read: 0, norm: 1 };
   for (let k = -WALL.side; k <= WALL.side; k++) {
-    const over = Math.abs(k) <= 1;
-    W.cols.push({ k, over, x0: k * pitch - colW / 2, off: over ? 0 : (U.hashf(k, 41) - 0.35) * 2.4, lines: [], deck: [], r: U.rng(U.hash(S.seed, 'wall', k)), next: 0, tl: new Set(),
-      a: over ? 0.5 : 0.38 * (1 - 0.6 * U.smooth((Math.abs(k) - 1.5) / 4.5)) });
+    const ak = Math.abs(k), over = ak <= OVER && (ak <= 1 || B.ext > 0);   // (a plain board: the three over it)
+    W.cols.push({ k, over, rainF: over ? RAINF[ak] : 0, x0: k * pitch - colW / 2, off: ak <= 1 ? 0 : over ? U.hashf(k, 41) * 1.2 : (U.hashf(k, 41) - 0.35) * 2.4,   // (raining columns: nothing at the edge before the scroll starts)
+       lines: [], deck: [], r: U.rng(U.hash(S.seed, 'wall', k)), next: 0, tl: new Set(),
+      a: ak <= 1 ? 0.5 : (over ? 0.46 : 0.38) * (1 - 0.6 * U.smooth((ak - 1.5) / 4.5)) });
   }
   return W;
 }
@@ -107,7 +111,8 @@ function peelWord(S, W, col, n, i, o = {}) {
   W.taken.add(wkey(col, n, i)); col.tl.add(n);
   const wd = lineOf(col, n).w[i], y = W.E + col.off + n * WALL.lh - W.s;
   const x0 = col.x0 + wd.c0 * W.cw, w = wd.n * W.cw;
-  W.peel.push({ t: wd.t, x0, w, cx: x0 + w / 2, y, t0: S.t, dur: o.dur ?? clamp(0.42 / (1 + W.v * 1.6), 0.1, 0.42), ball: o.ball ?? S.rng() < W.pBall, lit: !!o.lit, tag: !!o.tag });
+  if (o.ball === undefined && !col.vis) return;   // out of sight: the word just goes
+  W.peel.push({ t: wd.t, x0, w, cx: x0 + w / 2, y, t0: S.t, dur: o.dur ?? clamp(0.42 / (1 + W.v * 1.6), 0.1, 0.42), ball: o.ball ?? S.rng() < W.pBall * col.rainF * W.norm, lit: !!o.lit, tag: !!o.tag });
 }
 // close up: take the word nearest x from the lowest line of the column under x that still has one
 function peelNear(S, W, x, dur, tag) {
@@ -120,6 +125,10 @@ function peelNear(S, W, x, dur, tag) {
 }
 function updateWall(S, W, B, dt) {
   W.s += W.v * dt;
+  // which raining columns the camera sees (with a margin), and how the rain is shared out among them
+  const c = S.cam, hw = (c.span * c.aspect) / 2 + 1.5; let wsum = 0;
+  for (const col of W.cols) { col.vis = col.over && col.x0 < c.x + hw && col.x0 + W.colW > c.x - hw; if (col.vis) wsum += col.rainF; }
+  W.norm = Math.min(1, RAIN_W / Math.max(1e-6, wsum));
   // over-board columns: schedule each line's words as it nears the edge, peel the ones whose time has come
   if (W.alpha > 0.02) {
     for (const col of W.cols) {
@@ -142,7 +151,7 @@ function updateWall(S, W, B, dt) {
     p.y -= W.v * dt;
     if (S.t - p.t0 >= p.dur) {
       if (p.ball) {
-        const b = S.phys.ball({ x: clamp(p.cx, B.left + 0.12, B.right - 0.12), y: p.y + WALL.size * 0.3, vx: (S.rng() - 0.5) * 0.3, vy: -Math.min(W.v, 4) / S.phys.speed, r: B.rainR * (p.lit ? 1 : 0.9), color: p.lit ? '#f6e8d2' : RAIN });
+        const b = S.phys.ball({ x: clamp(p.cx, B.left - B.ext + 0.3, B.right + B.ext - 0.3), y: p.y + WALL.size * 0.3, vx: (S.rng() - 0.5) * 0.3, vy: -Math.min(W.v, 4) / S.phys.speed, r: B.rainR * (p.lit ? 1 : 0.9), color: p.lit ? '#f6e8d2' : RAIN });
         if (b) { b.tag2 = p.tag; W.read++; }
       }
       continue;
@@ -242,9 +251,11 @@ AF.scene({
     PEELS.forEach(([t, x, d], i) => S.at(t, () => peelNear(S, W, x, d, i < 5)));   // the first few show their flaps' values
 
     // 4. wide: the wall scrolls ever faster, the rain becomes a torrent, the field emerges
+    // (in landscape the height decides: a little of the wall over the whole field, which then fills the screen's width)
+    const wide = S.cam.aspect > 1.05;
     S.at(T.pull, () => {
-      S.cam.to({ x: 0, y: 2.6, w: 13.8, h: 24 }, 3.4, ease.io);
-      S.later(4.6, () => S.cam.to({ x: 0, y: 2.1, w: 12.6, h: 21.5 }, 9, ease.sine));   // a slow push in while the field emerges
+      S.cam.to(wide ? { x: 0, y: 1.5, w: 13.8, h: 18.2 } : { x: 0, y: 2.6, w: 13.8, h: 24 }, 3.4, ease.io);
+      S.later(4.6, () => S.cam.to(wide ? { x: 0, y: 1.2, w: 12.6, h: 17.2 } : { x: 0, y: 2.1, w: 12.6, h: 21.5 }, 9, ease.sine));   // a slow push in while the field emerges
       S.anim(2.6, (k) => { S.phys.speed = lerp(1.3, 4.2, k); }, ease.io);
       S.anim(3.2, (k) => { if (B.learn) B.learn.rate = lerp(0.3, 0.018, k); }, ease.out);
     });

@@ -12,7 +12,7 @@ if (!AF.S45) AF.S45 = (() => {
   const { clamp, lerp, ease, TAU } = U;
   const H = {};
   // the story's main board, sentence line and whole-board view (story.js BOARD / LINE / standard view)
-  H.mainBoard = (S, o = {}) => S.board(Object.assign({ x: 0, y: 0, slots: ST.SLOTS, field: AF.FIELD.trained }, o, ST.BOARD));
+  H.mainBoard = (S, o = {}) => H.edgeDividers(S.board(Object.assign({ x: 0, y: 0, slots: ST.SLOTS, field: AF.FIELD.trained }, o, ST.BOARD)));
   H.stdLine = (S, B) => S.line({ x: 0, y: B.top + ST.LINE.dy, size: ST.LINE.size, maxW: ST.LINE.maxW, align: 'left', valign: 'bottom' });
   H.stdView = (B) => ({ x: 0, y: (B.bottom + B.top + 3.4) / 2, w: 11, h: B.H + 4.4 });
   // ---- legibility lens for the sentence line ----
@@ -97,6 +97,28 @@ if (!AF.S45) AF.S45 = (() => {
     if (tok.still > 0.06 || tok.sT > 1.6) { H.settleTo(S, tok, B, tok.landed.k); return true; }
     return false;
   };
+  // the endless field's outer flaps, filler floors/dividers and filler landers in or out of the physics (as
+  // Board.setExt, which also catches the core floors: every collider carries a numeric .ext, its reach). Drawing
+  // still follows B.extAlpha.
+  H.setExt = (B, on) => {
+    on = !!on;
+    for (const f of B.flaps) if (f.ext === true) f.c.on = on;
+    B.floor.slice(B.nb).forEach((c) => { c.on = on; });
+    B.dividers.slice(B.nb - 1).forEach((c) => { c.on = on; });
+    for (const l of B.extLanders || []) l.on = on;
+    B.phys.dirty = true;
+    return B;
+  };
+  // an endless board draws its outer slot edges at x = left / right but has no collider there (its walls moved out
+  // to the far ends), so a token in an edge slot could roll through the line: put the two dividers back (in _cols,
+  // so they move and go with the board, and the planner's copy gets them too)
+  H.edgeDividers = (B) => {
+    if (B._s45div || !(B.ext > 0)) return B;
+    const P = B.phys, s = B.scale;
+    B._s45div = [P.wall(B.left, B.bottom, B.left, B.slotTop, 0.012 * s), P.wall(B.right, B.bottom, B.right, B.slotTop, 0.012 * s)];
+    B._cols.push(...B._s45div); P.dirty = true;
+    return B;
+  };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -137,6 +159,7 @@ if (!AF.S45) AF.S45 = (() => {
     const ix = S.boards.indexOf(B), P = new AF.Phys({ seed: U.hash(S.seed, 's45plan', ix) });
     const o = Object.assign({}, B.o, { x: B.x, y: B.y, field: null }); delete o.below; delete o.top;
     const C = new AF.Board(P, o);
+    if (B._s45div) H.edgeDividers(C);
     const map = new Map(); C._cols.forEach((c, i) => map.set(c, B._cols[i]));
     P.index();
     W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)) };
@@ -147,6 +170,11 @@ if (!AF.S45) AF.S45 = (() => {
   const syncRest = (W, B) => {
     for (const c of W.act) c._ka = 0; W.act.length = 0;
     B.flaps.forEach((f, i) => { const c = W.C.flaps[i].c; Object.assign(c, { rest: f.c.rest, base: f.c.rest, w: 0, hinged: f.c.hinged, K: f.c.K, C: f.c.C, I: f.c.I }); setA(c, f.c.rest); });
+    // the endless field's outer flaps and filler slots as they are now (B.setExt may have taken them out)
+    let ch = false;
+    B._cols.forEach((c, i) => { const d = W.C._cols[i]; if (d.on !== c.on) { d.on = c.on; ch = true; } });
+    (B.extLanders || []).forEach((l, i) => { W.C.extLanders[i].on = l.on; });
+    if (ch) W.P.index();
   };
   const snapW = (W) => { const s = []; for (const c of W.act) s.push(c, c.a, c.w); return s; };
   const restoreW = (W, s) => {
@@ -197,7 +225,7 @@ if (!AF.S45) AF.S45 = (() => {
         const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
         yield;
         if (!r) continue;
-        if (r.hit) { if (r.hit[1] === k) return [r]; continue; }
+        if (r.hit) { if (r.hit[0] === W.C.lander && r.hit[1] === k) return [r]; continue; }   // core slot k (not a filler slot)
         if (!fin) cands.push({ r, sn: snapW(W), d: Math.abs(r.b.x - aim(r.b.y)) + slow * (r.xy.length / 3) * h });
       }
       cands.sort((p, q) => p.d - q.d);
@@ -252,11 +280,8 @@ const H = AF.S45, { clamp, lerp, ease } = U;
 
 // ===== s4 =====
 const GAP = 1.2;                                           // between stacked boards
-// each check has its own trained field: smooth noise like board 1's, a different look each time. At the edges (the
-// side walls are invisible over the field) the outermost flaps of the long rows lean inward and those of the short
-// rows keep their outer tip down, so a ball by the edge is turned back in and never bounces off nothing.
-const edges = (f) => (u, v) => { const au = Math.abs(u), a = f(u, v), s = Math.sign(u); if (au > 4.5) return s * 0.65; if (au > 4.2) return s * Math.min(s * a, -0.3); return a; };
-const FIELDS = [AF.FIELD.trained, edges(AF.FIELD.noise(8191)), edges(AF.FIELD.noise(9203))];
+// each check has its own trained field, across its whole endless field: smooth noise like board 1's, a different look
+const FIELDS = [AF.FIELD.trained, AF.FIELD.noise(8191), AF.FIELD.noise(9203)];
 const STEP = 0.9;                                          // seconds between one slot opening and the next
 const FLY = 1.15;                                          // a landed word's flight up into the sentence
 const T = { draft1: 0.8, zoom1: 1.6, zoom1Dur: 3.8, drop1: 5.8, draft2: 16.4, zoom2: 17.2, zoom2Dur: 4.2, drop2: 21.8, glow: 31.8 };
@@ -278,7 +303,7 @@ function prevEnd(S) {
   }
   return endS3(S);
 }
-const lower = (S, above, field) => S.board(Object.assign({ below: above, gap: GAP, slots: ST.SLOTS, field }, ST.BOARD));
+const lower = (S, above, field) => H.edgeDividers(S.board(Object.assign({ below: above, gap: GAP, slots: ST.SLOTS, field }, ST.BOARD)));
 // the line: prompt + one answer (the last check), lit, the word it changed in green
 function writeLine(L, pass) {
   L.set(ST.PROMPT, 'normal', { instant: true });
@@ -301,7 +326,7 @@ AF.ends.s4 = (S) => {
 AF.scene({
   id: 's4', title: 'Reasoning', sec: SEC, order: 4,
   enter(S) {
-    const E = prevEnd(S), B1 = E.B, L = (S.L = H.lens(E.L));
+    const E = prevEnd(S), B1 = H.edgeDividers(E.B), L = (S.L = H.lens(E.L));
     const toks = (S.toks = ST.PROMPT.map((p, i) => H.findTok(S, p.id) || H.restIn(S, B1, p.id, B1.slotOf(ST.ANSWER[i]))));
     toks.forEach((t, i) => { H.freeze(t); t.wn = i; t.lit = t.lit || 0; if (!t.landed) t.landed = { lander: B1.lander, k: B1.binOf(t.x), t: 0 }; });
     const B2 = (S.B2 = lower(S, B1, FIELDS[1])), B3 = (S.B3 = lower(S, B2, FIELDS[2]));

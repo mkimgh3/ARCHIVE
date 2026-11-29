@@ -150,6 +150,7 @@ const POST_DEFAULT = { amount: 1, bloom: 1, trail: 0.55, scan: 0.15, grain: 0.03
 AF.POST_DEFAULT = POST_DEFAULT;
 
 // how much of an endless field shows d world units past the board's side: full near it, gone at the far end
+const STREAK_N = 7;   // streak samples kept per body (1/60 s apart)
 function extFade(b, d) { const e = b.ext || 1, t = clamp((d - e * 0.35) / (e * 0.65)); return 1 - t * t * (3 - 2 * t); }
 class Renderer {
   constructor(o = {}) {
@@ -158,7 +159,7 @@ class Renderer {
     this.ctx = this.src.getContext('2d');
     this.post = { ...POST_DEFAULT };
     this.view = { x: 0, y: 0, span: 14, ppu: 1 };
-    this.camSpeed = 0; this.time = 0; this.maxPx = o.maxPx ?? 4.2e6; this.dprCap = o.dprCap ?? 2;
+    this.camSpeed = 0; this.time = 0; this.maxPx = o.maxPx ?? 8.4e6; this.dprCap = o.dprCap ?? 2;
     this.gl = null; this.canvas = this.src;
     if (!o.noGL) {
       const cv = document.createElement('canvas');
@@ -214,7 +215,7 @@ class Renderer {
   resize(W, H) {
     W = Math.max(1, Math.round(W)); H = Math.max(1, Math.round(H));
     let dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
-    if (W * H * dpr * dpr > this.maxPx) dpr = Math.sqrt(this.maxPx / (W * H));
+    if (W * H * dpr * dpr > this.maxPx) dpr = Math.max(Math.min(1, dpr), Math.sqrt(this.maxPx / (W * H)));   // never below 1 px per CSS px
     const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
     this.W = W; this.H = H;
     if (cw === this.cw && ch === this.ch) return false;
@@ -495,15 +496,9 @@ class Renderer {
   // (newest brightest); token streaks are wider and warm. A body that stops, is pinned or has landed loses its
   // streak over a few frames; a camera jump clears them all.
   streaks(phys, groups, toks, sk) {
-    const c = this.ctx, ppu = this.view.ppu, N = 7, gen = this._streakGen || 0;
-    const push = (b) => {
-      let tr = b._tr;
-      if (!tr || tr.gen !== gen) tr = b._tr = { gen, xs: new Float32Array(2 * N), n: 0, i: 0 };
-      const still = b.pin || b.landed || (b.vx * b.vx + b.vy * b.vy) < 0.02;
-      if (still) { if (tr.n > 0) tr.n--; return tr; }
-      tr.xs[2 * tr.i] = b.x; tr.xs[2 * tr.i + 1] = b.y; tr.i = (tr.i + 1) % N; if (tr.n < N) tr.n++;
-      return tr;
-    };
+    const c = this.ctx, ppu = this.view.ppu, N = STREAK_N, gen = this._streakGen || 0;
+    const EMPTY = { n: 0 };
+    const push = (b) => { const tr = b._tr; return tr && tr.gen === gen ? tr : EMPTY; };   // samples come from sampleStreaks()
     const pt = (tr, k) => { const j = (tr.i - 1 - k + 2 * N) % N; return [this.X(tr.xs[2 * j]), this.Y(tr.xs[2 * j + 1])]; };
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
     // rain
@@ -533,6 +528,24 @@ class Renderer {
       }
     }
     c.restore();
+  }
+  // streak samples, taken by the stage every 1/60 s of scene time: nk samples since the last call, spread evenly
+  // between each body's previous sample and where it is now (so a slow frame doesn't stretch the streaks)
+  sampleStreaks(phys, nk = 1) {
+    const N = STREAK_N, gen = this._streakGen || 0;
+    for (const b of phys.balls) {
+      if (!b.alive) continue;
+      let tr = b._tr;
+      if (!tr || tr.gen !== gen) { tr = b._tr = { gen, xs: new Float32Array(2 * N), n: 0, i: 0, px: b.x, py: b.y }; }
+      const still = b.pin || b.landed || b.hide || (b.vx * b.vx + b.vy * b.vy) < 0.02;
+      if (still) { tr.n = Math.max(0, tr.n - nk); tr.px = b.x; tr.py = b.y; continue; }
+      for (let k = 1; k <= nk; k++) {
+        const f = k / nk;
+        tr.xs[2 * tr.i] = tr.px + (b.x - tr.px) * f; tr.xs[2 * tr.i + 1] = tr.py + (b.y - tr.py) * f;
+        tr.i = (tr.i + 1) % N; if (tr.n < N) tr.n++;
+      }
+      tr.px = b.x; tr.py = b.y;
+    }
   }
   // a lumpy token. b: { x, y, th, shape | vec+R, morph (0 circle → 1 lumpy), scale, alpha, lit, tok (id), showId,
   // idUpright, tag (text beside it when small), color }

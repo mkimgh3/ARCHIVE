@@ -15,7 +15,7 @@ html::-webkit-scrollbar { display: none; }
 body { margin: 0; background: var(--room); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 body.idle, body.idle * { cursor: none !important; }
 
-#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; pointer-events: none; }
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 
 #nogl { position: fixed; inset: 0; display: none; place-items: center; text-align: center;
   font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #9a978f; }
@@ -354,7 +354,7 @@ const PL_BEATS = [];
   for (const b of (window.AF && Array.isArray(window.AF.BEATS) ? window.AF.BEATS : [])) {
     if (!b || typeof b.id !== 'string' || !b.id || seen.has(b.id)) continue;
     seen.add(b.id);
-    PL_BEATS.push({ id: b.id, mode: 'auto', vh: 100, sec: Math.max(0.1, num(b.sec, 10)), label: String(b.label || b.title || b.id) });
+    PL_BEATS.push({ id: b.id, mode: 'auto', vh: 100, sec: Math.max(0.1, num(b.sec, 10)), label: String(b.label || b.title || b.id), plinko: true });
   }
   if (PL_BEATS.length) BEATS.push({ id: 'inside', mode: 'scrub', vh: 40, key: 0.4, label: '  (inside the screen; the next press starts the diagrams)' }, ...PL_BEATS);
 }
@@ -2653,12 +2653,28 @@ let span0 = 1, spanOut = 4.4, spanIn = 0.9, spanInside = 0.6;
 const PULL = 2.2;          // how far the camera pulls back at full speed up the wall
 const PULL2 = 3.4;         // and on the much longer climb back to 1966
 
+// a scroll position as a place in the story (beat index + how far through it), so it survives a re-layout
+let laidOut = false;
+function placeOf(y) {
+  for (let i = 0; i < BEATS.length; i++) { const b = BEATS[i]; if (y < b.end || i === BEATS.length - 1) return [i, b.end > b.start ? clamp((y - b.start) / (b.end - b.start)) : 0]; }
+  return [0, 0];
+}
+const posOf = ([i, f]) => BEATS[i].start + f * (BEATS[i].end - BEATS[i].start);
 function layout() {
+  if (innerHeight < 2 || innerWidth < 2) return;   // a hidden or collapsed frame: keep the old layout
+  // rotating the phone, entering full screen or a toolbar appearing changes every beat's length in pixels: keep the
+  // viewer exactly where they were (and any move in progress) instead of letting the browser clamp the scroll
+  const keep = laidOut ? { at: placeOf(scrollY), s: placeOf(sy), tf: tween && placeOf(tween.from), tt: tween && placeOf(tween.to) } : null;
   W = innerWidth; H = innerHeight; VH = H / 100;
   DPR = Math.min(1.5, devicePixelRatio || 1);
   let y = 0;
   for (const b of BEATS) { b.start = y; y += b.vh * VH; b.end = y; }
   scroller.style.height = `${Math.round(y + H)}px`;
+  if (keep) {
+    scrollTo(0, posOf(keep.at)); sy = posOf(keep.s);
+    if (tween) { tween.from = posOf(keep.tf); tween.to = Math.round(posOf(keep.tt)); }
+  }
+  laidOut = true;
   glc.width = Math.round(W * DPR); glc.height = Math.round(H * DPR);
   VW = glc.width; VHp = glc.height;
   span0 = Math.min((SW * H) / W, SH);                  // today's screen covers the view
@@ -2729,6 +2745,9 @@ function updateBeats(dt) {
     if (sy >= b.start - 4) {
       b.t += dt;
       if (b !== LAST && sy > b.end - 4 && b.t < b.sec) b.t = b.sec;
+      if (b.plinko && b.t > b.sec + 1) b.t = b.sec + 1;   // a plinko beat holds its last frame; never simulate past it
+    } else if (b.plinko) {
+      b.t = 0;                                             // stepped back past it: gone at once (it replays if reached)
     } else if (b.t > 0) {
       b.t = Math.max(0, Math.min(b.t, b.sec) - dt * Math.max(3, b.sec / 1.5));   // going back: rewound in about 1.5 s
     }
@@ -2745,6 +2764,8 @@ function go(dir) {
   const st = stops();
   const to = dir > 0 ? st.find((v) => v > from + 4) : [...st].reverse().find((v) => v < from - 4);
   if (to === undefined) return;
+  // stepping back onto a plinko beat replays it from its start (cheap) rather than rebuilding its end by simulation
+  if (dir < 0) for (const b of PL_BEATS) if (b.start >= to - 4) b.t = 0;
   const edge = dir > 0 ? to : from;
   const owner = BEATS.find((b) => b.mode === 'scrub' && Math.abs(b.end - edge) < 3);
   const dist = Math.abs(to - scrollY);
@@ -2763,6 +2784,7 @@ function jump(y) {
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
+  if (e.repeat && k !== 'f' && k !== 'F') { if ([' ', 'ArrowRight', 'ArrowDown', 'PageDown', 'Enter', 'ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) e.preventDefault(); return; }   // a held key steps once
   if (k === ' ' ? !e.shiftKey : ['ArrowRight', 'ArrowDown', 'PageDown', 'Enter'].includes(k)) { e.preventDefault(); go(1); }
   else if ((k === ' ' && e.shiftKey) || ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go(-1); }
   else if (k === 'Home' || k === 'r' || k === 'R' || k === '0') { e.preventDefault(); jump(0); }   // back to the start
@@ -2775,22 +2797,25 @@ addEventListener('keydown', (e) => {
 // No free scrolling: the page moves only from stop to stop, each move playing its transition. The keys above
 // step; a flick of the wheel steps once (and nothing more until that move is done); on a touch screen a swipe up
 // or a tap is next, a swipe down previous.
+let wheelLast = -1e9;
 addEventListener('wheel', (e) => {
   e.preventDefault();
-  if (tween || Math.abs(e.deltaY) < 4) return;
+  const now = performance.now(), gap = now - wheelLast;
+  wheelLast = now;
+  if (gap < 350 || tween || Math.abs(e.deltaY) < 4) return;   // one step per gesture: a trackpad's momentum tail is the same flick
   go(e.deltaY > 0 ? 1 : -1);
 }, { passive: false });
 addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 // on a touch screen, a tap (not a swipe) plays the next beat, like a clicker
-let tap = null;
-addEventListener('pointerdown', (e) => { tap = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; }, { passive: true });
+let tap = null, lastTapGo = -1e9;
+addEventListener('pointerdown', (e) => { tap = (e.pointerType === 'touch' || (e.pointerType === 'mouse' && e.button === 0)) ? { x: e.clientX, y: e.clientY, t: performance.now(), touch: e.pointerType === 'touch' } : null; }, { passive: true });
 addEventListener('pointercancel', () => { tap = null; }, { passive: true });
 addEventListener('pointerup', (e) => {
-  if (!tap || e.pointerType !== 'touch') return;
-  const dx = e.clientX - tap.x, dy = e.clientY - tap.y, quick = performance.now() - tap.t < 600;
+  if (!tap) return;
+  const dx = e.clientX - tap.x, dy = e.clientY - tap.y, now = performance.now(), quick = now - tap.t < 600, touch = tap.touch;
   tap = null;
-  if (Math.hypot(dx, dy) < 12 && quick) go(1);
-  else if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) go(dy < 0 ? 1 : -1);
+  if (Math.hypot(dx, dy) < 12 && quick) { if (now - lastTapGo > 300) { lastTapGo = now; go(1); } }   // a tap or a click: next (a double-tap counts once)
+  else if (touch && Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) go(dy < 0 ? 1 : -1);
 });
 let idleTimer = 0;
 addEventListener('mousemove', () => {
@@ -3414,6 +3439,11 @@ const hashId = location.hash.slice(1);
 if (hashId === 'full') jump(0);
 else if (Object.prototype.hasOwnProperty.call(B, hashId)) jump(Math.round(B[hashId].start));
 else { jump(Math.round(B.gpt.start)); B.gpt.t = B.gpt.sec; }
+// without WebGL 2 the wall can't be drawn, but the plinko layer can (plain 2D): open just inside the screen instead
+if (!G && PL_BEATS.length && window.AF && typeof window.AF.frame === 'function') {
+  document.body.classList.remove('nogl');
+  if (!(hashId in B) || !B[hashId].plinko) { jump(Math.round(B.inside.end)); B.dive.u = 1; }
+}
 
 function tick(nowMs) {
   const dt = Math.min(0.05, Math.max(0, (nowMs - last) / 1000));

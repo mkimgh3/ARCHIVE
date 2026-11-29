@@ -287,6 +287,10 @@ function stepS(S, dt) {
   if (S.def.update) S.def.update(S, S.t, dt);
   S.phys.work(Math.round(S.phys.planBudget * Math.min(4, Math.max(0.25, dt * 60))));   // planning keeps pace with scene time, whatever the frame rate
   S.phys.run(dt);
+  // streak samples every 1/60 s of scene time (not per drawn frame), so their length never depends on the frame rate
+  S._stk = (S._stk || 0) + dt;
+  const nk = Math.min(8, Math.floor(S._stk * 60 + 1e-6));
+  if (nk > 0) { S._stk -= nk / 60; if (S.R && S.R.sampleStreaks) S.R.sampleStreaks(S.phys, nk); }
   for (const b of S.boards) b.update(dt);
   for (const ln of S.lines) ln.update(dt);
   S.cam.update(dt);
@@ -302,7 +306,7 @@ function ensure() {
   if (ST.R) return ST.R;
   const R = (ST.R = new AF.Renderer({ id: 'pl' }));
   const cv = R.canvas;
-  cv.style.cssText = `position:fixed;left:0;top:0;width:100vw;height:100vh;display:none;pointer-events:none;z-index:${ST.zIndex};background:#000`;
+  cv.style.cssText = `position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:${ST.zIndex};background:#000`;
   (ST.parent || document.body).appendChild(cv);
   R.resize(window.innerWidth, window.innerHeight);
   return R;
@@ -355,6 +359,7 @@ AF.frame = function frame(f = {}) {
   if (!f.active) {
     if (ST.visible) { cv.style.display = 'none'; ST.visible = false; }
     ST.S = null; ST.def = null;
+    ST.trFade = 0; ST.trTarget = 0; ST.frozen = false; ST.catching = false;   // the next entry starts clean
     return;
   }
   const def = AF.sceneById(f.active);
@@ -365,7 +370,7 @@ AF.frame = function frame(f = {}) {
   const s0 = performance.now();
   if (ST.def !== def || !ST.S) {
     build(def); ST.lastHostT = t;
-    if (t > 0.25) { ST.catching = true; ST.trFade = 1; }
+    if (t > 0.25) { ST.catching = true; ST.trFade = 1; } else { ST.trFade = 0; ST.trTarget = 0; }
   } else if (ST.frozen) {
     // rewinding: hold still and fade; once t moves forward again, rebuild and fast-forward
     if (t > ST.lastHostT + 1e-6) { build(def); ST.catching = t > 0.25; ST.trFade = ST.catching ? 1 : ST.trFade; }

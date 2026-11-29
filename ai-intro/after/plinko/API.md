@@ -96,6 +96,16 @@ board), `B.rainR`, `B.nb` (slots), `B.bw` (slot width).
 the slot. Rain balls vanish on the floor.
 **Look:** `B.alpha`, `B.labelAlpha`, `B.frameAlpha`, `B.visible` (fade boards in and out with an anim).
 
+### Endless field (`ext`)
+
+`ext: 12` (in `AF.STORY.BOARD`) carries the flap lattice and a filler vocabulary (`AF.STORY.FILLER`) 12 world units
+past each side, fading into the dark at the far end. There are no visible side walls; the physical walls move out to
+the far ends. The core slots keep their indices `0..nb-1` and `B.binX`, `B.slotOf`, `B.onLand` only ever see them;
+filler slots are in `B.extSlots` (`{ t, x, cx, glow, side, d }`) and their landings never reach `onLand`/`phys.onLand`.
+Outer flaps are in `B.flaps` after the core ones (`f.ext = true`, `f.d` = distance past the side), so fields,
+training and nudges apply to them too. `B.extAlpha` (0..1) fades the outer flaps and filler slots; `B.setExt(false)`
+takes them out of the physics (e.g. to make room for the side boards in s5).
+
 ### Fields: rest angles
 
 `AF.FIELD` functions are `(u, v) → angle`, with u, v board-local and **unscaled** (u −5..5, v up from the board centre).

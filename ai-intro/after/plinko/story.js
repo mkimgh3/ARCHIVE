@@ -105,7 +105,7 @@ const TRAIN = [
 
 // the main board every story scene uses (keep scenes consistent): a coarser lattice than the engine default so tokens
 // are big enough to read on a phone
-const BOARD = { cols: 16, rows: 19, flapLen: 0.22, tokenK: 0.25 };
+const BOARD = { cols: 16, rows: 19, flapLen: 0.22, tokenK: 0.25, ext: 12 };   // ext: the endless field past each side
 // the sentence line above the board (prompt + answers), shared so it never jumps between scenes:
 // S.line({ x: 0, y: B.top + LINE.dy, size: LINE.size, maxW: LINE.maxW, align: 'left', valign: 'bottom' }) — grows upward
 const LINE = { dy: 2.3, size: 0.5, maxW: 9.6 };

@@ -125,22 +125,23 @@ function loadPhoto(src) {
 
 const wanted = (label) => want.some((w) => label.toLowerCase().includes(w));
 
-// the camera to open: the one whose name matches, else the last one used, else the first real (not virtual) one
+// the camera to open: the one whose name matches (hit), else the last one used, else a front (selfie) camera, else
+// the first real (not virtual) one; null leaves it to the browser
 async function pickId() {
   let list = [];
   try { list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch (e) { list = []; }
   const named = list.filter((d) => d.label);   // names show only once the page is allowed the camera
   const hit = named.find((d) => wanted(d.label));
-  if (hit) return hit.deviceId;
+  if (hit) return { id: hit.deviceId, hit: true };
   const last = store.get(KEY_CAM);
-  if (last && list.some((d) => d.deviceId === last)) return last;
-  const real = named.find((d) => !VIRTUAL.test(d.label));
-  return real ? real.deviceId : null;
+  if (last && list.some((d) => d.deviceId === last)) return { id: last, hit: false };
+  const real = named.find((d) => /front|user|facetime/i.test(d.label)) || named.find((d) => !VIRTUAL.test(d.label));
+  return { id: real ? real.deviceId : null, hit: false };
 }
 
 const gum = (id) => navigator.mediaDevices.getUserMedia({
   audio: false,
-  video: { ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+  video: { ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'user' } }), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
 });
 const stopStream = (s) => { if (s) s.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* gone already */ } }); };
 
@@ -154,14 +155,14 @@ async function open() {
   camState = 'asking';
   let s = null;
   try {
-    const id = await pickId();
+    const { id } = await pickId();
     try { s = await gum(id); } catch (e) { if (!id) throw e; s = await gum(null); }   // the remembered one is gone: any
     // before the page was allowed the camera there were no names to choose by: now there are, so switch if the
-    // one asked for is there and isn't the one that opened
+    // one asked for is there and isn't the one that opened (with no such camera, the one that opened stays)
     const t0 = s.getVideoTracks()[0];
     if (want.length && t0 && !wanted(t0.label || '')) {
-      const id2 = await pickId();
-      if (id2 && id2 !== (t0.getSettings().deviceId || '')) {
+      const { id: id2, hit } = await pickId();
+      if (hit && id2 !== (t0.getSettings().deviceId || '')) {
         try { const s2 = await gum(id2); stopStream(s); s = s2; } catch (e) { /* keep the one that works */ }
       }
     }

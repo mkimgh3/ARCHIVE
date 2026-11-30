@@ -127,6 +127,11 @@ if (!AF.S45) AF.S45 = (() => {
   H.stiff = (B, t = 0.7) => { B.setTension(t); for (const f of B.flaps) f.c.C = 2 * Math.sqrt(f.c.K * f.c.I); return B; };
   // slots that catch a falling token dead: floors and dividers with little restitution (a token lands, at most a small bounce)
   H.softSlots = (B, e = 0.1) => { for (const c of [...B.floor, ...B.dividers, ...(B._s45div || [])]) c.e = e; return B; };
+  // a board out of the physics (its colliders and slots switched off) while it only moves on screen, and back in;
+  // H.slide moves such a board without re-indexing the physics every frame (its colliders are not in the grid)
+  H.offBoard = (B) => { for (const c of B._cols) c.on = false; B.lander.on = false; for (const l of B.extLanders || []) l.on = false; B.phys.dirty = true; B._s45off = true; return B; };
+  H.onBoard = (B) => { for (const c of B._cols) c.on = true; B.lander.on = true; B._s45off = false; B.phys.dirty = true; return B; };
+  H.slide = (B, x, y) => { const d = B.phys.dirty; B.setOffset(x, y); if (B._s45off) B.phys.dirty = d; return B; };
   H.findTok = (S, id) => S.phys.balls.find((b) => b.alive && b.kind === 1 && b.tok === id) || null;
   H.freeze = (b) => { if (b) Object.assign(b, { pin: true, vx: 0, vy: 0, w: 0, path: null, assist: null }); return b; };
   // word i of a line → a token, starting where the lens draws the word (S.tokenFromWord, lens-aware): it shrinks into
@@ -163,18 +168,34 @@ if (!AF.S45) AF.S45 = (() => {
   H.world = (S, B) => {
     const M = S._s45w || (S._s45w = new Map());
     let W = M.get(B);
-    if (W && W.x === B.x && W.y === B.y) return W;
+    if (W) {   // a board that has moved since: move its copy with it (no rebuild)
+      if (W.x !== B.x || W.y !== B.y) { W.C.setOffset(B.x, B.y); W.x = B.x; W.y = B.y; W.P.index(); }
+      return W;
+    }
     const ix = S.boards.indexOf(B), P = new AF.Phys({ seed: U.hash(S.seed, 's45plan', ix) });
     const o = Object.assign({}, B.o, { x: B.x, y: B.y, field: null }); delete o.below; delete o.top;
     const C = new AF.Board(P, o);
     if (B._s45div) H.edgeDividers(C);
     const map = new Map(); C._cols.forEach((c, i) => map.set(c, B._cols[i]));
     P.index();
-    W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)) };
+    W = { P, C, map, side: new Set(C.walls), act: [], steps: 0, x: B.x, y: B.y, prand: U.rng(U.hash(S.seed, 's45prand', ix)), rs: new Int32Array(1) };
+    // the one body every run of this world uses (a fixed shape, reused: no allocation per step), its seeded random
+    // stream (mulberry32, as U.rng, but reseeded in place) and scratch for recording a run
+    const RS = W.rs;   // the state in an Int32Array: no boxed number per draw
+    W.rng = () => { const a = (RS[0] = (RS[0] + 0x6D2B79F5) | 0); let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // (its contact lists are typed stores the engine pushes into: no boxed numbers; "not yet" for the unstick anchor
+    // is NaN, which the engine treats as it does undefined, so every field stays a number)
+    W.b = { kind: 1, x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0, r: 0, rmax: 0, I: 0, shape: null, _p: null, sc: 0.8, sg: 0, tx: 0, sy: 99, leanMax: 0, st: 0, ax: NaN, ay: NaN, _ct: null, gm: 1, assist: null, bounce: undefined, hits: store(), spins: store(), rng: W.rng };
+    W.rec = new Float32Array(3 * 2048); W.eI = new Int32Array(256); W.eV = new Float64Array(256); W.eR = new Float64Array(256); W.eD = new Float64Array(256); W.eC = []; W.ne = 0;
     M.set(B, W);
     return W;
   };
   const setA = (c, a) => { c.a = a; c._a = a; c.co = Math.cos(a); c.si = Math.sin(a); };
+  // a list of (collider, number, number) the engine pushes into, kept in typed arrays
+  function store() {
+    return { n: 0, c: new Array(64), a: new Float64Array(64), b: new Float64Array(64),
+      push(c, a, b) { const i = this.n++; if (i >= this.a.length) { const A = new Float64Array(2 * i), Bb = new Float64Array(2 * i); A.set(this.a); Bb.set(this.b); this.a = A; this.b = Bb; } this.c[i] = c; this.a[i] = a; this.b[i] = b === undefined ? 0 : b; } };
+  }
   const syncRest = (W, B) => {
     for (const k of H.PHYS_KEYS) W.P[k] = B.phys[k];
     for (const c of W.act) c._ka = 0; W.act.length = 0;
@@ -191,32 +212,46 @@ if (!AF.S45) AF.S45 = (() => {
     W.act.length = 0;
     for (let i = 0; i < s.length; i += 3) { const c = s[i]; setA(c, s[i + 1]); c.w = s[i + 2]; c._ka = 1; W.act.push(c); }
   };
+  // a body's moving state (what a stretch hands to the next one), copied in and out of the world's one body
+  const DYN = ['x', 'y', 'vx', 'vy', 'th', 'w', 'st', 'ax', 'ay', '_ct'];
+  const takeState = (b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, th: b.th, w: b.w, st: b.st, ax: b.ax, ay: b.ay, _ct: b._ct });
+  const putState = (b, s) => { for (const k of DYN) b[k] = s[k]; };
   function stepW(W, b, h) {
     const A = W.act, TILT = AF.TILT; let n = 0;
     for (let i = 0; i < A.length; i++) {
       const c = A[i];
       c.w += (-c.K * (c.a - c.rest) - c.C * c.w) * h; let a = c.a + c.w * h;
       if (a > TILT) { a = TILT; if (c.w > 0) c.w *= -0.3; } else if (a < -TILT) { a = -TILT; if (c.w < 0) c.w *= -0.3; }
-      if (Math.abs(c.w) < 1e-4 && Math.abs(a - c.rest) < 1e-4) { setA(c, c.rest); c.w = 0; c._ka = 0; } else { setA(c, a); A[n++] = c; }
+      // a flap all but back at rest stops being integrated (a stiff, damped flap creeps in for a long time)
+      if (Math.abs(c.w) < 1e-3 && Math.abs(a - c.rest) < 5e-4) { setA(c, c.rest); c.w = 0; c._ka = 0; } else { setA(c, a); A[n++] = c; }
     }
     A.length = n;
     W.P._eLow = Math.max(W.P.eLow, 1.6 * W.P.G * h);
-    b.hits.length = 0; b.spins.length = 0;
+    const Hs = b.hits, Sp = b.spins; Hs.n = 0; Sp.n = 0;
     W.P.move(b, h, NOZ);
-    for (let i = 0; i < b.spins.length; i += 2) { const c = b.spins[i]; if (c.hinged) { c.w += b.spins[i + 1]; if (!c._ka) { c._ka = 1; A.push(c); } } }
+    for (let i = 0; i < Sp.n; i++) { const c = Sp.c[i]; if (c.hinged) { c.w += Sp.a[i]; if (!c._ka) { c._ka = 1; A.push(c); } } }
     W.steps++;
   }
+  const grow = (a, n) => { if (a.length >= n) return a; const b = new a.constructor(Math.max(n, a.length * 2)); b.set(a); return b; };
+  // one run from the world body's current state until it lands or drops below y1: its path and events go into the
+  // world's scratch; the result keeps a copy (only runs that are kept cost an allocation)
   function runW(W, b, y1, maxN, h) {
-    const xy = [], evs = [];
+    let n = 0; W.ne = 0; W.eC.length = 0;
     for (let i = 1; i <= maxN; i++) {
       stepW(W, b, h);
-      for (let j = 0; j < b.hits.length; j += 3) if (W.side.has(b.hits[j]) && b.y > W.C.slotTop) return null;   // an invisible side
-      xy.push(b.x, b.y, b.th);
-      for (let j = 0; j < b.hits.length; j += 3) evs.push({ i, c: W.map.get(b.hits[j]), vn: b.hits[j + 1], rn: b.hits[j + 2], dw: 0 });
-      for (let j = 0; j < b.spins.length; j += 2) evs.push({ i, c: W.map.get(b.spins[j]), vn: 0, rn: 0, dw: b.spins[j + 1] });
-      const hit = W.P.landed(b);
-      if (hit) return { b, xy, evs, hit };
-      if (b.y < y1) return { b, xy, evs, hit: null };
+      const Hs = b.hits, Sp = b.spins;
+      for (let j = 0; j < Hs.n; j++) if (W.side.has(Hs.c[j]) && b.y > W.C.slotTop) return null;   // an invisible side
+      if (3 * n + 3 > W.rec.length) W.rec = grow(W.rec, 3 * n + 3);
+      W.rec[3 * n] = b.x; W.rec[3 * n + 1] = b.y; W.rec[3 * n + 2] = b.th; n++;
+      const ne = W.ne + Hs.n + Sp.n;
+      if (ne > W.eI.length) { W.eI = grow(W.eI, ne); W.eV = grow(W.eV, ne); W.eR = grow(W.eR, ne); W.eD = grow(W.eD, ne); }
+      for (let j = 0; j < Hs.n; j++) { const e = W.ne++; W.eI[e] = i; W.eC[e] = Hs.c[j]; W.eV[e] = Hs.a[j]; W.eR[e] = Hs.b[j]; W.eD[e] = 0; }
+      for (let j = 0; j < Sp.n; j++) { const e = W.ne++; W.eI[e] = i; W.eC[e] = Sp.c[j]; W.eV[e] = 0; W.eR[e] = 0; W.eD[e] = Sp.a[j]; }
+      const hit = W.P.landed(b), done = hit || b.y < y1;
+      if (done) {
+        const ne2 = W.ne;
+        return { end: takeState(b), hit: hit || null, n, xy: W.rec.slice(0, 3 * n), eI: W.eI.slice(0, ne2), eV: W.eV.slice(0, ne2), eR: W.eR.slice(0, ne2), eD: W.eD.slice(0, ne2), eC: W.eC.slice(0, ne2) };
+      }
       if (b.y < W.P.killY) return null;
     }
     return null;
@@ -225,29 +260,39 @@ if (!AF.S45) AF.S45 = (() => {
     const C = W.C, h = 0.006, cut = o.cut ?? 4 * C.DY, KC = o.k ?? 6, KF = o.kf ?? 14, yL = C.fieldBottom, maxN = Math.ceil((o.maxT ?? 7) / h), slow = o.slow ?? 0.12, tx = C.binX(k);
     let budget = o.budget;
     const x0 = st.x, y0 = st.y, aim = (y) => (y <= yL ? tx : tx + (x0 - tx) * Math.pow(clamp((y - yL) / Math.max(1e-6, y0 - yL)), 1.3));
+    // this plan's constants on the world's body
+    const b = W.b;
+    Object.assign(b, { kind: 1, r: st.r, rmax: st.rmax, I: st.I, shape: st.shape, sc: st.sc ?? 0.8, sg: o.sg, tx, sy: 99, leanMax: o.leanMax, gm: st.gm ?? 1, assist: null, bounce: st.bounce });
+    if (!b._p || b._p.length < 2 * st.shape.N) b._p = new Float32Array(2 * Math.max(64, st.shape.N));
     function* go(s, sn) {
       const fin = s.y - cut < yL + 0.5, cands = [];
       for (let t = 0, n = fin ? KF : KC; t < n && budget > 0; t++) {
         budget--;
         restoreW(W, sn);
-        const b = { ...s, hits: [], spins: [], rng: U.rng((W.prand() * 4294967296) >>> 0) };
+        putState(b, s); W.rs[0] = ((W.prand() * 4294967296) >>> 0) || 1;
         const r = runW(W, b, fin ? -1e9 : s.y - cut, maxN, h);
         yield;
         if (!r) continue;
         if (r.hit) { if (r.hit[0] === W.C.lander && r.hit[1] === k) return [r]; continue; }   // core slot k (not a filler slot)
-        if (!fin) cands.push({ r, sn: snapW(W), d: Math.abs(r.b.x - aim(r.b.y)) + slow * (r.xy.length / 3) * h });
+        if (!fin) cands.push({ r, sn: snapW(W), d: Math.abs(r.end.x - aim(r.end.y)) + slow * r.n * h });
       }
       cands.sort((p, q) => p.d - q.d);
-      for (const c of cands.slice(0, 4)) { if (budget <= 0) break; const rest = yield* go(c.r.b, c.sn); if (rest) return [c.r, ...rest]; }
+      for (const c of cands.slice(0, 4)) { if (budget <= 0) break; const rest = yield* go(c.r.end, c.sn); if (rest) return [c.r, ...rest]; }
       return null;
     }
-    const s0 = { ...st, st: 0, sg: o.sg, leanMax: o.leanMax, sy: 99, tx, path: null, landed: null, pin: false, assist: null, alive: true, _p: new Float32Array(2 * st.shape.N) };
+    const s0 = { x: st.x, y: st.y, vx: st.vx || 0, vy: st.vy || 0, th: st.th || 0, w: st.w || 0, st: 0, ax: NaN, ay: NaN, _ct: null };
     const segs = yield* go(s0, []);
     if (!segs) return null;
-    const xy = [st.x, st.y, st.th], evs = [];
-    for (const g of segs) { const base = xy.length / 3 - 1; for (const e of g.evs) evs.push({ ...e, i: e.i + base }); for (const v of g.xy) xy.push(v); }
-    const end = segs[segs.length - 1].b;
-    return { xy: new Float32Array(xy), n: xy.length / 3, stride: 3, h, evs, ev: 0, k, end: { vx: end.vx, vy: end.vy, w: end.w || 0 } };
+    let n = 1; for (const g of segs) n += g.n;
+    const xy = new Float32Array(3 * n), evs = []; xy[0] = st.x; xy[1] = st.y; xy[2] = st.th || 0;
+    let at = 1;
+    for (const g of segs) {
+      xy.set(g.xy, 3 * at);
+      for (let e = 0; e < g.eI.length; e++) evs.push({ i: g.eI[e] + at - 1, c: W.map.get(g.eC[e]), vn: g.eV[e], rn: g.eR[e], dw: g.eD[e] });
+      at += g.n;
+    }
+    const end = segs[segs.length - 1].end;
+    return { xy, n, stride: 3, h, evs, ev: 0, k, end: { vx: end.vx, vy: end.vy, w: end.w || 0 } };
   }
   const launch = (j) => {
     const b = j.body; if (!b || !b.alive || j.released) return;
@@ -256,6 +301,7 @@ if (!AF.S45) AF.S45 = (() => {
     else { const P = j.path; P.ev = 0; Object.assign(b, { pin: false, landed: null, assist: null, x: P.xy[0], y: P.xy[1], th: P.xy[2], vx: j.st.vx || 0, vy: j.st.vy || 0, path: P, pt: 0 }); }
     if (j.o.onRelease) j.o.onRelease(b, j);
   };
+  // o.need: the scene time the plan must be ready by (the planner works harder for it as that nears)
   H.plan = (S, B, src, k, o = {}) => {
     const W = H.world(S, B);
     const job = { k, B, W, o, src, st: B.state(src), ready: false, failed: false, path: null, body: null, released: false, tries: 0, gen: null };
@@ -263,10 +309,12 @@ if (!AF.S45) AF.S45 = (() => {
     (S._s45j || (S._s45j = [])).push(job);
     return job;
   };
-  // planner work for this step: private physics steps in proportion to the step's length (keeps pace at any frame rate)
-  H.work = (S, base = 2600) => {
+  // planner work for this step: private physics steps in proportion to the step's length (keeps pace at any frame
+  // rate); a modest share each frame, twice that while the plan at the head of the queue is due within a second
+  H.work = (S, base = 1250) => {
     const Q = S._s45j; if (!Q || !Q.length) return;
-    const budget = Math.round(base * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)));
+    const due = Q[0].o.need !== undefined && S.t > Q[0].o.need - 1;
+    const budget = Math.round(base * (due ? 2 : 1) * Math.min(4, Math.max(0.25, (S.dt || 1 / 60) * 60)));
     let used = 0;
     while (Q.length && used < budget) {
       const j = Q[0], W = j.W;
@@ -275,9 +323,9 @@ if (!AF.S45) AF.S45 = (() => {
       const s0 = W.steps, r = j.gen.next(); used += W.steps - s0 + 1;
       if (!r.done) continue;
       j.gen = null;
-      if (r.value) { j.path = r.value; j.ready = true; Q.shift(); if (j.body) launch(j); }
+      if (r.value) { j.path = r.value; j.ready = true; j.readyT = S.t; Q.shift(); if (j.body) launch(j); }
       else if (j.tries >= TR.length) {   // all tries failed (rare): the engine's planner and its fallback steering
-        Q.shift(); j.failed = true; j.ready = true; j.eng = j.B.plan(j.src, j.k);
+        Q.shift(); j.failed = true; j.ready = true; j.readyT = S.t; j.eng = j.B.plan(j.src, j.k);
         if (j.body) launch(j);
       }
     }
@@ -325,6 +373,71 @@ function writeLine(L, pass) {
   return n;
 }
 
+// ===== reasoning level, beside each board (copy s4 adds: not in story.js) =====
+const LEVEL_COPY = { caption: 'REASONING', levels: ['LOW', 'MEDIUM', 'HIGH'] };
+const LV_GAP = 0.35;    // world: the least gap between a label and its board's core
+const LV_OUT = 0.8;     // how far out into the fading endless field (× B.ext) the labels sit when the screen has room
+const LV_EDGE = 16;     // px: the screen gutter a label keeps
+// label metrics in px (sizes are screen-fixed so a zoomed-out stack stays legible: the caption never below ~2% of the
+// screen height). Reused object; widths come from the shared (font-aware) measure cache.
+const LVM = { H: -1, cs: 0, ls: 0, sw: 0, sh: 0, sg: 0, mw: 0, pad: 0, bw: 0 };
+function lvMetrics(R) {
+  const M = LVM, cs = Math.max(14, R.H * 0.02), ls = cs * 1.12;
+  M.cs = cs; M.ls = ls; M.sw = ls * 0.42; M.sh = ls * 0.62; M.sg = ls * 0.2; M.mw = 3 * M.sw + 2 * M.sg; M.pad = cs * 0.4;
+  let ww = 0; for (const w of LEVEL_COPY.levels) ww = Math.max(ww, AF.measure(w, 'mono', 400) * ls);
+  M.bw = Math.max(AF.measure(LEVEL_COPY.caption, 'mono', 400) * cs, ww + ls * 0.35 + M.mw);   // one column width for all three
+  return M;
+}
+// where the labels' (right-aligned) column sits: out past the bright part of the field when there is room, never
+// past the screen's left gutter (so it rides in from the edge while the camera is still close), never over the core
+// unless the screen is too narrow even for that (levelView leaves a gutter so it isn't at a hold)
+function lvRight(R, B, M) {
+  const ppu = R.ppu, lo = R.view.x0 + (LV_EDGE + M.bw + M.pad) / ppu;
+  return Math.max(lo, B.left - LV_GAP - LV_OUT * B.ext);
+}
+// a label: "REASONING" over the level word and a 3-segment meter (one segment per level), on a dark backing at the
+// board's top-left. lit: the level being worked (bright, a little glow); 0 = an earlier level (dim)
+function levelBlock(R, B, i, a, lit, M) {
+  const ppu = R.ppu, xr = lvRight(R, B, M), sx = R.X(xr), sy = R.Y(B.top);
+  const { cs, ls, sw, sh, sg, mw, pad, bw } = M;
+  const y1 = sy + cs * 0.85, y2 = y1 + ls * 1.3, c = R.ctx;
+  c.save(); c.globalAlpha = 0.8 * a; c.fillStyle = '#000'; c.fillRect(sx - bw - pad, sy - pad * 0.6, bw + 2 * pad, y2 + ls * 0.3 + pad - (sy - pad * 0.6)); c.restore();
+  R.screenText(LEVEL_COPY.caption, sx, y1, { font: 'mono', size: cs, align: 'right', color: AF.COL.mute, alpha: a * (0.7 + 0.3 * lit) });
+  const col = AF.mixHex(AF.COL.mute, AF.COL.text, lit), k = a * (0.6 + 0.4 * lit);
+  c.save();
+  for (let j = 0; j < 3; j++) {   // the meter
+    const x0 = sx - mw + j * (sw + sg), y0 = y2 - sh + ls * 0.02;
+    if (j <= i) { c.globalAlpha = k; c.fillStyle = col; c.fillRect(Math.round(x0), Math.round(y0), Math.round(sw), Math.round(sh)); }
+    else { c.globalAlpha = a * 0.6; c.strokeStyle = AF.COL.mute; c.lineWidth = 1; c.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(sw) - 1, Math.round(sh) - 1); }
+  }
+  c.restore();
+  R.screenText(LEVEL_COPY.levels[i], sx - mw - ls * 0.35, y2, { font: 'mono', size: ls, align: 'right', color: col, alpha: k, glow: 0.8 * lit });
+}
+// the labels ride on the sentence line's drawing (drawn after the boards, under the tokens), so a scene that takes over
+// s4's end (s5) draws them without knowing about them, and they fade with the lower boards. lv.own: s4 itself, where
+// LOW shows before board 2 has appeared
+function attachLevels(L, boards, st) {
+  if (L._lv) return Object.assign(L._lv, { boards }, st);
+  const lv = (L._lv = Object.assign({ boards, a: [0, 0, 0], lit: [0, 0, 0], own: false }, st));
+  const prev = L.draw;
+  L.draw = function (R) {
+    const v = this._lv, B2 = v.boards[1], B3 = v.boards[2], f2 = B2.visible ? B2.alpha : 0, f3 = B3.visible ? B3.alpha : 0;
+    if (Math.max(v.a[0], v.a[1] * f2, v.a[2] * f3) > 0.003) {
+      const M = lvMetrics(R);
+      for (let i = 0; i < 3; i++) { const a = v.a[i] * (i === 0 ? (v.own ? 1 : f2) : i === 1 ? f2 : f3); if (a > 0.003) levelBlock(R, v.boards[i], i, a, v.lit[i], M); }
+    }
+    return prev.call(this, R);
+  };
+  return lv;
+}
+// a stack view with room for the labels: fitView, plus on a screen too narrow for the column a gutter on the left
+function levelView(S, L, B, yb) {
+  const v = H.fitView(S, L, yb), R = S.R, asp = R.W / R.H, span = Math.max(v.h, v.w / asp), vw = span * asp, ppu = R.H / span;
+  const M = lvMetrics(R), need = B.left - LV_GAP - (LV_EDGE + M.bw + M.pad) / ppu;
+  if (need < v.x - vw / 2) v.x = need + vw / 2;
+  return v;
+}
+
 AF.ends.s4 = (S) => {
   const B1 = H.mainBoard(S, { field: FIELDS[0] }), B2 = lower(S, B1, FIELDS[1]), B3 = lower(S, B2, FIELDS[2]);
   [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
@@ -332,7 +445,8 @@ AF.ends.s4 = (S) => {
   writeLine(L, 2);
   const toks = ST.PROMPT.map((p, i) => H.restIn(S, B3, p.id, B3.slotOf(ST.PASSES[2][i])));
   toks.forEach((t, i) => { t.wn = i; t.settled = true; });
-  S.cam.set(H.fitView(S, L, B3.bottom));
+  attachLevels(L, [B1, B2, B3], { a: [1, 1, 1], lit: [0, 0, 1] });   // HIGH lit, LOW and MEDIUM dim
+  S.cam.set(levelView(S, L, B1, B3.bottom));
   return { B: B1, B1, B2, B3, L, toks, boards: [B1, B2, B3] };
 };
 
@@ -347,6 +461,9 @@ AF.scene({
     S.B1 = B1; [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
     for (const B of [B2, B3]) { B.alpha = 0; B.labelAlpha = 0; }
     const n0 = (S.n0 = L.count - ST.ANSWER.length);   // the answer is the end of s3's line; checks replace it in place
+    const lv = (S.lv = attachLevels(L, [B1, B2, B3], { a: [0, 0, 0], lit: [1, 0, 0], own: true }));
+    // a level lights as its pass starts (the one before dims)
+    const light = (i) => { const l0 = lv.lit.slice(); S.anim(0.6, (k) => { lv.lit[i] = lerp(l0[i], 1, k); if (i > 0) lv.lit[i - 1] = lerp(l0[i - 1], 0, k); }, ease.sine); };
     S.marks = []; S.flyers = [];
     // s3 leaves its tokens in the same rest pose this scene uses; any that aren't (another s3) roll there now
     toks.forEach((t) => { if (!H.atRest(t, B1, t.landed.k)) S.at(0.1, () => H.settleTo(S, t, B1, t.landed.k, 0.8)); });
@@ -355,7 +472,7 @@ AF.scene({
     const toDraft = () => ST.ANSWER.forEach((_, j) => S.later(j * 0.085, () => { const w = L.words[n0 + j]; if (w) { w.style = 'draft'; w.alpha = 0.25; w.hl = 0; } }));
     // pull back to show the next board (it fades in as it comes into view)
     const reveal = (B, dur) => {
-      S.cam.to(H.fitView(S, L, B.bottom), dur, ease.io);
+      S.cam.to(levelView(S, L, B1, B.bottom), dur, ease.io);
       S.later(dur * 0.22, () => S.anim(dur * 0.5, (k) => { B.alpha = k; }, ease.sine));
       S.later(dur * 0.45, () => S.anim(dur * 0.4, (k) => { B.labelAlpha = k; }, ease.sine));
     };
@@ -364,6 +481,7 @@ AF.scene({
     const plan = (from, to, pass) => toks.map((tok, i) => {
       const k = tok.landed ? tok.landed.k : from.binOf(tok.x), k2 = to.slotOf(ST.PASSES[pass][i]);
       const job = H.plan(S, to, { kind: 1, tok: tok.tok, shape: tok.shape, x: tok.x, y: tok.y, th: tok.th, vx: 0, vy: 0, w: 0 }, k2, {
+        need: (pass === 1 ? T.drop1 : T.drop2) + i * STEP,
         onRelease: (b) => { from.openSlots(true, [k]); from.light(k, 1.3); Object.assign(b, { lit: 1, from: { B: from, k }, goal: { B: to, k: k2, pass }, sT: 0, still: 0, settled: false }); },
       });
       Object.assign(job, { tok, i });
@@ -383,7 +501,11 @@ AF.scene({
     B2.onLand = onLand(B2); B3.onLand = onLand(B3);
 
     S.at(T.draft1, toDraft);
-    S.at(T.zoom1, () => { reveal(B2, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); });
+    // LOW appears as the pull-back begins; MEDIUM and HIGH come in with their boards, and light as their passes start
+    S.at(T.zoom1, () => { reveal(B2, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); S.anim(0.7, (k) => { lv.a[0] = k; }, ease.sine); lv.a[1] = 1; });
+    S.at(T.drop1, () => light(1));
+    S.at(T.zoom2, () => { lv.a[2] = 1; });
+    S.at(T.drop2, () => light(2));
     ST.PROMPT.forEach((_, i) => S.at(T.drop1 + i * STEP, () => drop(S.jobs1[i])));
     S.at(T.draft2, toDraft);
     S.at(T.zoom2, () => { reveal(B3, T.zoom2Dur); S.jobs2 = plan(B2, B3, 2); });

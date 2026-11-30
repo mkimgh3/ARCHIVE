@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Camera check</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #000; color: #f2e6d0; font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+  main { padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 24px; max-width: 720px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  video { width: 100%; aspect-ratio: 16 / 9; background: #222; border-radius: 8px; object-fit: cover; transform: scaleX(-1); }
+  button { font: inherit; padding: 10px 16px; border-radius: 8px; border: 0; background: #ffcf7a; color: #000; margin: 8px 0; }
+  pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.4 ui-monospace, Menlo, monospace; background: #151413; padding: 10px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Camera check for the opening</h1>
+  <video id="v" playsinline muted autoplay></video>
+  <button id="go">Start camera</button>
+  <pre id="log"></pre>
+</main>
+<script>
+(() => {
+  const log = document.getElementById('log'), v = document.getElementById('v');
+  const say = (s) => { log.textContent += s + '\n'; };
+  addEventListener('error', (e) => say('ERROR ' + e.message));
+  say('page: ' + location.protocol + '//' + location.host);
+  say('secure context: ' + window.isSecureContext);
+  say('camera API: ' + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+  const c = document.createElement('canvas');
+  say('WebGL 2: ' + !!c.getContext('webgl2'));
+  say('frame callback: ' + ('requestVideoFrameCallback' in HTMLVideoElement.prototype));
+  say('browser: ' + navigator.userAgent);
+  const start = async () => {
+    say('— asking for the camera…');
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'user' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      const t = s.getVideoTracks()[0], st = t.getSettings();
+      say('camera: ' + t.label + '  ' + st.width + '×' + st.height);
+      v.srcObject = s;
+      await v.play().catch((e) => say('play: ' + e.name + ' ' + e.message));
+      setTimeout(() => say('picture: ' + v.videoWidth + '×' + v.videoHeight + (v.videoWidth ? '  OK' : '  (none yet)')), 1500);
+      const list = await navigator.mediaDevices.enumerateDevices();
+      say('cameras: ' + list.filter((d) => d.kind === 'videoinput').map((d) => d.label || '(no name)').join(', '));
+    } catch (e) {
+      say('FAILED ' + e.name + ': ' + e.message);
+    }
+  };
+  document.getElementById('go').addEventListener('click', start);
+})();
+</script>
+</body>
+</html>

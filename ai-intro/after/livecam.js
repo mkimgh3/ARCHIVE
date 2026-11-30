@@ -149,7 +149,7 @@ async function open() {
   if (opening || camState === 'live' || camState === 'frozen') return;
   clearTimeout(retryTimer); retryTimer = 0;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return fail({ name: 'NoCameraAPI', message: 'no camera access on this page: open it from http://localhost, not as a file or plain http' });
+    return fail({ name: 'NoCameraAPI', message: 'this browser gives the page no camera (open it in Safari or Chrome, from https:// or http://localhost)' });
   }
   opening = true;
   camState = 'asking';
@@ -187,8 +187,9 @@ function attach(s) {
     video = document.createElement('video');
     video.muted = true; video.playsInline = true; video.autoplay = true;
     video.setAttribute('aria-hidden', 'true');
-    // in the page (tiny, see-through) so the browser keeps handing it frames
-    video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1';
+    // in the page, on screen but behind everything and see-through, so the browser keeps playing it (Safari pauses
+    // videos it thinks can't be seen)
+    video.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:90px;opacity:0.01;pointer-events:none;z-index:-1';
     document.body.appendChild(video);
   }
   video.srcObject = s;
@@ -251,8 +252,19 @@ addEventListener('keydown', (e) => {
 if (/[?&]camstatus\b/.test(location.search)) {
   const tag = document.createElement('div');
   tag.style.cssText = 'position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:40;pointer-events:none;'
-    + 'font:11px/1.35 ui-monospace,Menlo,monospace;color:#f2e6d0;background:rgba(0,0,0,0.6);padding:6px 8px;border-radius:6px;white-space:pre';
-  const add = () => { document.body.appendChild(tag); setInterval(() => { tag.textContent = window.LIVECAM.status(); }, 500); };
+    + 'font:11px/1.35 ui-monospace,Menlo,monospace;color:#f2e6d0;background:rgba(0,0,0,0.6);padding:6px 8px;border-radius:6px;white-space:pre-wrap;max-width:calc(100vw - 32px)';
+  const errs = [];
+  addEventListener('error', (e) => { errs.push(`error: ${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`); });
+  addEventListener('unhandledrejection', (e) => { errs.push(`error: ${e.reason && e.reason.message ? e.reason.message : e.reason}`); });
+  const origErr = console.error;
+  console.error = (...a) => { errs.push(`error: ${a.map(String).join(' ')}`.slice(0, 300)); origErr.apply(console, a); };
+  const add = () => {
+    document.body.appendChild(tag);
+    setInterval(() => {
+      const gl = document.body.classList.contains('nogl') ? '\nWebGL: FAILED (the wall cannot be drawn)' : '';
+      tag.textContent = window.LIVECAM.status() + gl + (errs.length ? '\n' + errs.slice(-4).join('\n') : '');
+    }, 500);
+  };
   if (document.body) add(); else addEventListener('DOMContentLoaded', add);
 }
 

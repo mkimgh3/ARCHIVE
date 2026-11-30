@@ -88,7 +88,7 @@ body.hud #hud { display: block; }
 .panel section.close .rows > div { display: block; font-size: 1.2em; margin: 0.35em 0; }
 /* word2vec's nearest words: a bar for each */
 #elizalinks { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; fill: none;
-  stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px rgba(147, 242, 201, 0.55)); }
+  stroke-width: 1.4; stroke-linecap: square; stroke-linejoin: miter; filter: drop-shadow(0 0 3px rgba(147, 242, 201, 0.55)); }
 #elizalinks .ln { stroke-width: 1.1; opacity: 0.7; }
 body.nogl #elizalinks, body.plinko #elizalinks { display: none; }
 .panel .bar { display: inline-block; height: 0.5em; margin-right: 0.4em; background: #7fd8ff; box-shadow: 0 0 0.4em rgba(127, 216, 255, 0.6); vertical-align: 0.1em; }
@@ -3212,17 +3212,19 @@ function linkEliza(r, et, closing) {
       const ax = (ax0 + ax1) / 2, ay2 = ay + 3, sy0 = ay2 + d;
       html += `<path d="M${ax0.toFixed(1)} ${ay2.toFixed(1)}v${d}H${ax1.toFixed(1)}v${-d}" stroke="${col}"/>`;
       if (wide) {
-        // a [ before the word in the trace; the line leaves the terminal's bracket downward and comes in from the left
-        const bx = tb.left - 4, y0 = tb.top + 1, y1 = tb.bottom - 1, my = (y0 + y1) / 2, c = Math.max(40, (bx - ax) * 0.45);
-        html += `<path d="M${(bx + d).toFixed(1)} ${y0.toFixed(1)}H${bx.toFixed(1)}V${y1.toFixed(1)}H${(bx + d).toFixed(1)}" stroke="${col}"/>`;
-        // along under the visitor's line (its own lane), out past the end of the text, then up into the trace
-        const lane = sy0 + 4 + 5 * nLink, xe = Math.max(ax + 12, picToPage(LW * 0.87, 0, r)[0]), c2 = Math.max(30, (bx - xe) * 0.5);
-        html += `<path d="M${ax.toFixed(1)} ${sy0.toFixed(1)}V${lane.toFixed(1)}H${xe.toFixed(1)}C${(xe + c2).toFixed(1)} ${lane.toFixed(1)} ${(bx - c2).toFixed(1)} ${my.toFixed(1)} ${bx.toFixed(1)} ${my.toFixed(1)}" stroke="${col}" class="ln"/>`;
+        // a bracket under the word in the trace. Square turns only, like a plotter: down into its own lane under the
+        // visitor's line, across to its own column in the gap before the trace, down or up to the gap under the
+        // word's row, across under the words, and up into the bracket
+        const bx0 = tb.left, bx1 = tb.right, bx = (bx0 + bx1) / 2, by = tb.bottom + 2, gy = by + d + 2;
+        const lane = sy0 + 5 + 6 * nLink, xc = ruleEl.getBoundingClientRect().left - 14 - 7 * nLink;
+        html += `<path d="M${bx0.toFixed(1)} ${by.toFixed(1)}v${d}H${bx1.toFixed(1)}v${-d}" stroke="${col}"/>`;
+        html += `<path d="M${ax.toFixed(1)} ${sy0.toFixed(1)}V${lane.toFixed(1)}H${xc.toFixed(1)}V${gy.toFixed(1)}H${bx.toFixed(1)}V${(by + d).toFixed(1)}" stroke="${col}" class="ln"/>`;
       } else {
         // below the screen: a bracket over the word in the trace, the line coming down to it
         const bx0 = tb.left, bx1 = tb.right, by = tb.top - 3, bx = (bx0 + bx1) / 2, c = Math.max(24, (by - sy0) * 0.45);
         html += `<path d="M${bx0.toFixed(1)} ${by.toFixed(1)}v${-d}H${bx1.toFixed(1)}v${d}" stroke="${col}"/>`;
-        html += `<path d="M${ax.toFixed(1)} ${sy0.toFixed(1)}C${ax.toFixed(1)} ${(sy0 + c).toFixed(1)} ${bx.toFixed(1)} ${(by - d - c).toFixed(1)} ${bx.toFixed(1)} ${(by - d).toFixed(1)}" stroke="${col}" class="ln"/>`;
+        const lane = sy0 + 5 + 6 * nLink;
+        html += `<path d="M${ax.toFixed(1)} ${sy0.toFixed(1)}V${lane.toFixed(1)}H${bx.toFixed(1)}V${(by - d).toFixed(1)}" stroke="${col}" class="ln"/>`;
       }
       nLink++;
     });

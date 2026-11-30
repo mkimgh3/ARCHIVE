@@ -116,5 +116,67 @@ const LINE = { dy: 2.3, size: 0.5, maxW: 9.6 };
 // no word here may also be a slot label in any scene (s1–s3 SLOTS, s5 AGENT.slots, s6–s8 conversation slots)
 const FILLER = ['stone', 'begin', 'north', 'quiet', 'above', 'line', 'every', 'small', 'after', 'frame', 'paper', 'again', 'tower', 'near', 'still', 'floor', 'other', 'wood', 'early', 'first', 'water', 'edge', 'think', 'city', 'between', 'draw', 'wall', 'long', 'new', 'steel', 'place', 'time', 'roof', 'old', 'model', 'door', 'three', 'shape', 'front', 'south', 'layer', 'core', 'most', 'window', 'level', 'never', 'stair', 'plan', 'through', 'corner', 'height', 'cloud', 'music', 'green', 'slow', 'bridge', 'salt'];
 
-AF.STORY = { BOARD, LINE, FILLER, PROMPT, SLOTS, GIBBERISH, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
+// s9–s15, the second half ("the fourth space"): right tool and intent, the computer as a maze, MCP as the map,
+// redrawing the maze, the OS as the whole maze, intention, and the shared repository. Captions are short: the speaker
+// says the rest. Each beat: title (big) and sub (smaller), shown in order.
+const HALF2 = {
+  tools: {
+    boards: [
+      { name: 'SONNET', role: 'the workhorse', does: 'straightforward tasks' },
+      { name: 'OPUS', role: 'the taskmaster', does: 'many operations, many parts' },
+      { name: 'FABLE', role: 'the divergent one', does: 'big projects, many disciplines' },
+    ],
+    caps: [
+      ['Three models, three purposes.', 'Shaped by their size, their training and their fine-tuning.'],
+      ['The right tool matters.', 'But the intent of the question matters most.'],
+    ],
+  },
+  maze: {
+    caps: [['A computer is a maze.', 'Every task is a path we walk by hand, a click at a time.']],
+    start: 'you', goal: 'a wall, drawn',
+    steps: ['Architecture tab', 'Wall', 'click: start', 'click: end', 'Type: Brick 290', 'done'],
+  },
+  map: {
+    caps: [
+      ['To AI, code is a native language.', 'And software is written in code.'],
+      ['MCP is a map of the maze.', 'Ask for what you want. Claude finds the path, delivers the request, brings back the result.'],
+    ],
+    ask: 'draw a brick wall here, 6 m', back: 'done: wall W-12',
+    code: ['wall = Wall.Create(doc, line, type, level)', 'type = types["Brick 290"]', 'line = Line(p0, p1)', 'tx.Start("Draw wall")', 'level = doc.Levels["L1"]', 'tx.Commit()', 'for w in walls: w.Join()', 'view = doc.ActiveView'],
+  },
+  redraw: {
+    caps: [
+      ['It writes code too, so it can change the maze.', 'For what we would rather do ourselves: faster, or to check it with our own eyes.'],
+      ['Tunnel through. Bring the destination closer.', 'What took many steps becomes one simple move.'],
+    ],
+    goal2: 'schedule',
+  },
+  os: {
+    caps: [
+      ['Revit is one corner of a bigger maze: the OS.', 'Files, apps, functions. Until now we walked to each one ourselves.'],
+      ['Now we stand in the centre and shape it.', 'Bring things closer, regroup them our way, make new tools and paths.'],
+    ],
+    regions: ['FILES', 'REVIT', 'EMAIL', 'TEAMS', 'WORD', 'BROWSER', 'PHOTOS', 'SETTINGS'],
+    groups: ['PROJECT', 'PEOPLE'],
+    you: 'YOU', newTool: 'NEW TOOL',
+  },
+  intent: {
+    caps: [
+      ['What looked fixed is code we can reshape.', 'The limit is our imagination and foresight.'],
+      ['That is why intention matters.', 'A simple task, or something far-sighted we build together?'],
+    ],
+    ask: 'What are you trying to do?',
+    simple: 'a simple task', far: 'something far-sighted, built together',
+  },
+  shared: {
+    caps: [
+      ['Every screen is someone’s environment.', ''],
+      ['A shared repository, like a shared amenity.', 'What we build goes in one place: see how others work, and Claude can learn from it too.'],
+    ],
+    repo: 'SHARED REPOSITORY',
+    items: ['wall tagger', 'sheet setup', 'area audit', 'mail sorter', 'spec checker', 'render queue', 'site notes', 'door schedule', 'family cleanup', 'room sync', 'clash notes', 'print sets'],
+  },
+};
+
+AF.STORY = { HALF2, BOARD, LINE, FILLER, PROMPT, SLOTS, GIBBERISH, ANSWER, PASSES, AGENT, TURNS, KEEP, COMPACT, FATIGUE, TRAIN };
 })();

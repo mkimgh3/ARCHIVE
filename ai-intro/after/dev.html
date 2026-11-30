@@ -33,7 +33,7 @@
 (() => {
 'use strict';
 const Q = new URLSearchParams(location.search);
-const FALLBACK = ['s0-test.js', 's1-tokens.js', 's2-training.js', 's3-inference.js', 's4-reasoning.js', 's5-agentic.js', 's6-context.js', 's7-compaction.js', 's8-fatigue.js'];
+const FALLBACK = ['s0-test.js', 's1-tokens.js', 's2-training.js', 's3-inference.js', 's4-reasoning.js', 's5-agentic.js', 's6-context.js', 's7-compaction.js', 's8-fatigue.js', 's00-kit.js', 's9-tools.js', 's10-maze.js', 's11-map.js', 's12-redraw.js', 's13-os.js', 's14-intent.js', 's15-shared.js'];
 if (Q.get('hud') === '0') document.body.classList.add('nohud');
 AF.stage.seed = +(Q.get('seed') || 1);
 

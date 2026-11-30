@@ -24,10 +24,10 @@ AF.scene({
     S.cam.set(H().fit(S.box));
     // the tunnel: the walls across your row, between you and the task
     S.cut = new Map();
-    for (let i = 0; i < M.cols - 1; i++) if (M.walls.has(`v:${i},3`)) S.cut.set(`v:${i},3`, i);
+    for (let i = 0; i < M.cols - 1; i++) if (M.walls.has(`v:${i},${M.mid}`)) S.cut.set(`v:${i},${M.mid}`, i);
     S.nCut = M.cols - 1;
     // the far task: the top-right cell, and the long way to it
-    S.far = [10, 0];
+    S.far = [M.cols - 1, 0];
     const cells = M.path(M.start, S.far).map(M.c);
     S.farP = H().poly([[cells[0][0] - 1.1, cells[0][1]], ...cells]);
   },
@@ -35,7 +35,7 @@ AF.scene({
     const M = S.M, t = S.t, h = H(), b = M.box();
     const [sx, sy] = M.c(M.start), [gx, gy] = M.c(M.goal), you = [sx - 1.1, sy];
     const cutK = (i) => h.k(t, T.cut[0] + (i / S.nCut) * (T.cut[1] - T.cut[0] - 0.4), T.cut[0] + (i / S.nCut) * (T.cut[1] - T.cut[0] - 0.4) + 0.4);
-    h.drawMaze(R, M, { gap: [[0, 3, 'l'], [10, 3, 'r']], fade: (k) => (S.cut.has(k) ? 1 - cutK(S.cut.get(k)) : 1) });
+    h.drawMaze(R, M, { gap: h.revitGap(M), fade: (k) => (S.cut.has(k) ? 1 - cutK(S.cut.get(k)) : 1) });
     // the edit, in code
     h.tag(R, 'maze.open(row = you, to = wall)', 0, b.y1 + 0.45, { size: 0.32, color: h.CODE, alpha: h.k(t, T.edit, T.edit + 0.4) * (1 - h.k(t, T.far - 0.6, T.far)) });
     // one move along the tunnel

@@ -17,8 +17,8 @@ const TOOL = [0, -4.2];
 
 AF.H2.osEnd = (S) => {   // the shaped OS as s13 leaves it (s14 starts from it)
   // Revit's region is the Revit maze of s10–s12, shrunk (same seed, same walls)
-  const rv = 3 / 11;
-  S.blocks = C.regions.map((name, i) => ({ name, M: name === 'REVIT' ? AF.H2.maze(11, 7, 1966, { cs: rv, x0: -1.5, y0: (7 * rv) / 2, loops: 4, si: 0, sj: 3 }) : AF.H2.maze(6, 4, 300 + i * 17, { cs: 0.5, x0: -BW / 2, y0: BH / 2, loops: 3 }), far: FAR[name], near: NEAR[name] }));
+  const V = AF.H2.REVIT, rv = Math.min(BW / V.cols, BH / V.rows);
+  S.blocks = C.regions.map((name, i) => ({ name, M: name === 'REVIT' ? AF.H2.maze(V.cols, V.rows, V.seed, { cs: rv, x0: -(V.cols * rv) / 2, y0: (V.rows * rv) / 2, loops: V.loops, si: 0, sj: V.mid }) : AF.H2.maze(6, 4, 300 + i * 17, { cs: 0.5, x0: -BW / 2, y0: BH / 2, loops: 3 }), far: FAR[name], near: NEAR[name] }));
   S.toolM = AF.H2.maze(6, 4, 777, { cs: 0.5, x0: -BW / 2, y0: BH / 2, loops: 3 });
 };
 AF.H2.drawBlock = (R, b, x, y, a, o = {}) => {

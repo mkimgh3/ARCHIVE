@@ -139,7 +139,7 @@ const HALF2 = {
   map: {
     caps: [
       ['To AI, code is a native language.', 'And software is written in code.'],
-      ['MCP is a map of the maze.', 'Ask for what you want. Claude finds the path, delivers the request, brings back the result.'],
+      ['MCP is a map of the maze.', 'You ask; Claude, at the mouth of the maze, finds the path, delivers the request and hands you the result.'],
     ],
     ask: 'draw a brick wall here, 6 m', back: 'done: wall W-12',
     code: ['wall = Wall.Create(doc, line, type, level)', 'type = types["Brick 290"]', 'line = Line(p0, p1)', 'tx.Start("Draw wall")', 'level = doc.Levels["L1"]', 'tx.Commit()', 'for w in walls: w.Join()', 'view = doc.ActiveView'],

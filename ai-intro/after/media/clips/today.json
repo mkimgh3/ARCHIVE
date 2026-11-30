@@ -1,0 +1,699 @@
+{
+ "defaults": {
+  "width": 640,
+  "height": 480,
+  "fps": 24,
+  "fast": true,
+  "frames": 121
+ },
+ "jobs": [
+  {
+   "id": "tw1-152-a",
+   "mode": "i2v",
+   "image": "src/today/w1-152.png",
+   "seed": 5000,
+   "frames": 25,
+   "prompt": "TV news footage: the Pope in white robes at an event. He speaks, nods, turns his head to look around and gestures with his hands; people move behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-152-1",
+   "mode": "pinloop",
+   "from_clip": "tw1-152-a",
+   "from_frame": 24,
+   "seed": 5001,
+   "prompt": "TV news footage: the Pope in white robes at an event. He speaks, nods, turns his head to look around and gestures with his hands; people move behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-152-2",
+   "mode": "pinloop",
+   "from_clip": "tw1-152-a",
+   "from_frame": 24,
+   "seed": 5002,
+   "prompt": "TV news footage: the Pope in white robes at an event. He speaks, nods, turns his head to look around and gestures with his hands; people move behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-153-1",
+   "mode": "i2v",
+   "image": "src/today/w1-153.png",
+   "seed": 5011,
+   "prompt": "Time-lapse footage of a white neoclassical building under a bright sky: clouds race across the sky, their shadows sweep over the facade and the lawn, the trees sway. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-153-2",
+   "mode": "i2v",
+   "image": "src/today/w1-153.png",
+   "seed": 5012,
+   "prompt": "Time-lapse footage of a white neoclassical building under a bright sky: clouds race across the sky, their shadows sweep over the facade and the lawn, the trees sway. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-154-a",
+   "mode": "i2v",
+   "image": "src/today/w1-154.png",
+   "seed": 5020,
+   "frames": 25,
+   "prompt": "Dim TV news footage at night: torch and spotlight beams sweep through the dark, lights flicker and people move about in the shadows. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-154-1",
+   "mode": "pinloop",
+   "from_clip": "tw1-154-a",
+   "from_frame": 24,
+   "seed": 5021,
+   "prompt": "Dim TV news footage at night: torch and spotlight beams sweep through the dark, lights flicker and people move about in the shadows. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw1-154-2",
+   "mode": "pinloop",
+   "from_clip": "tw1-154-a",
+   "from_frame": 24,
+   "seed": 5022,
+   "prompt": "Dim TV news footage at night: torch and spotlight beams sweep through the dark, lights flicker and people move about in the shadows. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn108-a",
+   "mode": "i2v",
+   "image": "src/today/n108.png",
+   "seed": 5030,
+   "frames": 25,
+   "prompt": "TV news footage: rescue workers in hi-vis vests move through the rubble of a collapsed building, carry debris and point; a yellow truck reverses; dust drifts in the air. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn108-1",
+   "mode": "pinloop",
+   "from_clip": "tn108-a",
+   "from_frame": 24,
+   "seed": 5031,
+   "prompt": "TV news footage: rescue workers in hi-vis vests move through the rubble of a collapsed building, carry debris and point; a yellow truck reverses; dust drifts in the air. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn108-2",
+   "mode": "pinloop",
+   "from_clip": "tn108-a",
+   "from_frame": 24,
+   "seed": 5032,
+   "prompt": "TV news footage: rescue workers in hi-vis vests move through the rubble of a collapsed building, carry debris and point; a yellow truck reverses; dust drifts in the air. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn109-a",
+   "mode": "i2v",
+   "image": "src/today/n109.png",
+   "seed": 5040,
+   "frames": 25,
+   "prompt": "TV news footage: a crane swings over a collapsed building while rescue workers climb across the broken slabs, lift and pass debris; dust drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn109-1",
+   "mode": "pinloop",
+   "from_clip": "tn109-a",
+   "from_frame": 24,
+   "seed": 5041,
+   "prompt": "TV news footage: a crane swings over a collapsed building while rescue workers climb across the broken slabs, lift and pass debris; dust drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn109-2",
+   "mode": "pinloop",
+   "from_clip": "tn109-a",
+   "from_frame": 24,
+   "seed": 5042,
+   "prompt": "TV news footage: a crane swings over a collapsed building while rescue workers climb across the broken slabs, lift and pass debris; dust drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn138-1",
+   "mode": "i2v",
+   "image": "src/today/n138.png",
+   "seed": 5051,
+   "prompt": "TV sports footage of a cycling race: the rider in the yellow jersey pedals hard and rides on past the roadside crowd, who cheer, shout, wave and lean in. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn138-2",
+   "mode": "i2v",
+   "image": "src/today/n138.png",
+   "seed": 5052,
+   "prompt": "TV sports footage of a cycling race: the rider in the yellow jersey pedals hard and rides on past the roadside crowd, who cheer, shout, wave and lean in. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn139-a",
+   "mode": "i2v",
+   "image": "src/today/n139.png",
+   "seed": 5060,
+   "frames": 25,
+   "prompt": "TV news footage: soldiers search the inside of a collapsed wooden house, step over fallen beams, lift boards and look around; dust falls. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn139-1",
+   "mode": "pinloop",
+   "from_clip": "tn139-a",
+   "from_frame": 24,
+   "seed": 5061,
+   "prompt": "TV news footage: soldiers search the inside of a collapsed wooden house, step over fallen beams, lift boards and look around; dust falls. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn139-2",
+   "mode": "pinloop",
+   "from_clip": "tn139-a",
+   "from_frame": 24,
+   "seed": 5062,
+   "prompt": "TV news footage: soldiers search the inside of a collapsed wooden house, step over fallen beams, lift boards and look around; dust falls. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn140-a",
+   "mode": "i2v",
+   "image": "src/today/n140.png",
+   "seed": 5070,
+   "frames": 25,
+   "prompt": "TV news footage: a wall covered in posters and handwritten notes; the paper notes flutter and lift in the wind, shadows of passers-by slide across them. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn140-1",
+   "mode": "pinloop",
+   "from_clip": "tn140-a",
+   "from_frame": 24,
+   "seed": 5071,
+   "prompt": "TV news footage: a wall covered in posters and handwritten notes; the paper notes flutter and lift in the wind, shadows of passers-by slide across them. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn140-2",
+   "mode": "pinloop",
+   "from_clip": "tn140-a",
+   "from_frame": 24,
+   "seed": 5072,
+   "prompt": "TV news footage: a wall covered in posters and handwritten notes; the paper notes flutter and lift in the wind, shadows of passers-by slide across them. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn167-a",
+   "mode": "i2v",
+   "image": "src/today/n167.png",
+   "seed": 5080,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of a man in a camouflage jacket: he talks, blinks, glances to the side and moves his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn167-1",
+   "mode": "pinloop",
+   "from_clip": "tn167-a",
+   "from_frame": 24,
+   "seed": 5081,
+   "prompt": "TV news footage, close-up of a man in a camouflage jacket: he talks, blinks, glances to the side and moves his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn167-2",
+   "mode": "pinloop",
+   "from_clip": "tn167-a",
+   "from_frame": 24,
+   "seed": 5082,
+   "prompt": "TV news footage, close-up of a man in a camouflage jacket: he talks, blinks, glances to the side and moves his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn168-a",
+   "mode": "i2v",
+   "image": "src/today/n168.png",
+   "seed": 5090,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of an elderly man in a dark suit: he speaks, blinks, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn168-1",
+   "mode": "pinloop",
+   "from_clip": "tn168-a",
+   "from_frame": 24,
+   "seed": 5091,
+   "prompt": "TV news footage, close-up of an elderly man in a dark suit: he speaks, blinks, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn168-2",
+   "mode": "pinloop",
+   "from_clip": "tn168-a",
+   "from_frame": 24,
+   "seed": 5092,
+   "prompt": "TV news footage, close-up of an elderly man in a dark suit: he speaks, blinks, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn169-a",
+   "mode": "i2v",
+   "image": "src/today/n169.png",
+   "seed": 5100,
+   "frames": 25,
+   "prompt": "TV news footage of a valley after a flood: muddy water rushes down the creek over the stones, the trees and bushes shake in the wind, clouds drift over the cliffs. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn169-1",
+   "mode": "pinloop",
+   "from_clip": "tn169-a",
+   "from_frame": 24,
+   "seed": 5101,
+   "prompt": "TV news footage of a valley after a flood: muddy water rushes down the creek over the stones, the trees and bushes shake in the wind, clouds drift over the cliffs. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn169-2",
+   "mode": "pinloop",
+   "from_clip": "tn169-a",
+   "from_frame": 24,
+   "seed": 5102,
+   "prompt": "TV news footage of a valley after a flood: muddy water rushes down the creek over the stones, the trees and bushes shake in the wind, clouds drift over the cliffs. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn170-a",
+   "mode": "i2v",
+   "image": "src/today/n170.png",
+   "seed": 5110,
+   "frames": 25,
+   "prompt": "TV news footage of a wildfire at night: flames leap and flicker, embers swirl up into the dark, smoke rolls and the trees sway in the heat. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn170-1",
+   "mode": "pinloop",
+   "from_clip": "tn170-a",
+   "from_frame": 24,
+   "seed": 5111,
+   "prompt": "TV news footage of a wildfire at night: flames leap and flicker, embers swirl up into the dark, smoke rolls and the trees sway in the heat. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn170-2",
+   "mode": "pinloop",
+   "from_clip": "tn170-a",
+   "from_frame": 24,
+   "seed": 5112,
+   "prompt": "TV news footage of a wildfire at night: flames leap and flicker, embers swirl up into the dark, smoke rolls and the trees sway in the heat. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn171-a",
+   "mode": "i2v",
+   "image": "src/today/n171.png",
+   "seed": 5120,
+   "frames": 25,
+   "prompt": "TV news footage of a man in a ceremonial uniform with medals at a ceremony: he speaks, turns his head, blinks and nods; the medals glint. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn171-1",
+   "mode": "pinloop",
+   "from_clip": "tn171-a",
+   "from_frame": 24,
+   "seed": 5121,
+   "prompt": "TV news footage of a man in a ceremonial uniform with medals at a ceremony: he speaks, turns his head, blinks and nods; the medals glint. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn171-2",
+   "mode": "pinloop",
+   "from_clip": "tn171-a",
+   "from_frame": 24,
+   "seed": 5122,
+   "prompt": "TV news footage of a man in a ceremonial uniform with medals at a ceremony: he speaks, turns his head, blinks and nods; the medals glint. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn198-a",
+   "mode": "i2v",
+   "image": "src/today/n198.png",
+   "seed": 5130,
+   "frames": 25,
+   "prompt": "TV sports news footage: a football player in a purple hoodie holding a ball looks around, talks, turns the ball in his hands; people walk past behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn198-1",
+   "mode": "pinloop",
+   "from_clip": "tn198-a",
+   "from_frame": 24,
+   "seed": 5131,
+   "prompt": "TV sports news footage: a football player in a purple hoodie holding a ball looks around, talks, turns the ball in his hands; people walk past behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn198-2",
+   "mode": "pinloop",
+   "from_clip": "tn198-a",
+   "from_frame": 24,
+   "seed": 5132,
+   "prompt": "TV sports news footage: a football player in a purple hoodie holding a ball looks around, talks, turns the ball in his hands; people walk past behind him. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn199-a",
+   "mode": "i2v",
+   "image": "src/today/n199.png",
+   "seed": 5140,
+   "frames": 25,
+   "prompt": "TV news footage: four men in suits with lanyards stand together for photographers, smile, shift their weight, one buttons his jacket; camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn199-1",
+   "mode": "pinloop",
+   "from_clip": "tn199-a",
+   "from_frame": 24,
+   "seed": 5141,
+   "prompt": "TV news footage: four men in suits with lanyards stand together for photographers, smile, shift their weight, one buttons his jacket; camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn199-2",
+   "mode": "pinloop",
+   "from_clip": "tn199-a",
+   "from_frame": 24,
+   "seed": 5142,
+   "prompt": "TV news footage: four men in suits with lanyards stand together for photographers, smile, shift their weight, one buttons his jacket; camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn200-a",
+   "mode": "i2v",
+   "image": "src/today/n200.png",
+   "seed": 5150,
+   "frames": 25,
+   "prompt": "TV news footage of a storm: rain pours down, water streams across the street around a wrecked car, people hurry under the station canopy. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn200-1",
+   "mode": "pinloop",
+   "from_clip": "tn200-a",
+   "from_frame": 24,
+   "seed": 5151,
+   "prompt": "TV news footage of a storm: rain pours down, water streams across the street around a wrecked car, people hurry under the station canopy. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn200-2",
+   "mode": "pinloop",
+   "from_clip": "tn200-a",
+   "from_frame": 24,
+   "seed": 5152,
+   "prompt": "TV news footage of a storm: rain pours down, water streams across the street around a wrecked car, people hurry under the station canopy. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn201-1",
+   "mode": "i2v",
+   "image": "src/today/n201.png",
+   "seed": 5161,
+   "prompt": "Time-lapse footage looking up through a round opening in an old stone tower: clouds sail across the blue sky beyond it, birds fly over. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn201-2",
+   "mode": "i2v",
+   "image": "src/today/n201.png",
+   "seed": 5162,
+   "prompt": "Time-lapse footage looking up through a round opening in an old stone tower: clouds sail across the blue sky beyond it, birds fly over. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn228-a",
+   "mode": "i2v",
+   "image": "src/today/n228.png",
+   "seed": 5170,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of a smiling grey-bearded man in a straw hat: he laughs, talks, nods and turns his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn228-1",
+   "mode": "pinloop",
+   "from_clip": "tn228-a",
+   "from_frame": 24,
+   "seed": 5171,
+   "prompt": "TV news footage, close-up of a smiling grey-bearded man in a straw hat: he laughs, talks, nods and turns his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn228-2",
+   "mode": "pinloop",
+   "from_clip": "tn228-a",
+   "from_frame": 24,
+   "seed": 5172,
+   "prompt": "TV news footage, close-up of a smiling grey-bearded man in a straw hat: he laughs, talks, nods and turns his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn229-1",
+   "mode": "i2v",
+   "image": "src/today/n229.png",
+   "seed": 5181,
+   "prompt": "Time-lapse footage of a stone bank building between glass towers: clouds race over the sky, reflections slide across the glass, people and cars pass in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn229-2",
+   "mode": "i2v",
+   "image": "src/today/n229.png",
+   "seed": 5182,
+   "prompt": "Time-lapse footage of a stone bank building between glass towers: clouds race over the sky, reflections slide across the glass, people and cars pass in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn230-a",
+   "mode": "i2v",
+   "image": "src/today/n230.png",
+   "seed": 5190,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of a smiling bald man: he laughs, talks, blinks and tilts his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn230-1",
+   "mode": "pinloop",
+   "from_clip": "tn230-a",
+   "from_frame": 24,
+   "seed": 5191,
+   "prompt": "TV news footage, close-up of a smiling bald man: he laughs, talks, blinks and tilts his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn230-2",
+   "mode": "pinloop",
+   "from_clip": "tn230-a",
+   "from_frame": 24,
+   "seed": 5192,
+   "prompt": "TV news footage, close-up of a smiling bald man: he laughs, talks, blinks and tilts his head. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn231-a",
+   "mode": "i2v",
+   "image": "src/today/n231.png",
+   "seed": 5200,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of a grey-haired man in a suit and tie: he talks to the camera, blinks and nods slightly. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn231-1",
+   "mode": "pinloop",
+   "from_clip": "tn231-a",
+   "from_frame": 24,
+   "seed": 5201,
+   "prompt": "TV news footage, close-up of a grey-haired man in a suit and tie: he talks to the camera, blinks and nods slightly. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn231-2",
+   "mode": "pinloop",
+   "from_clip": "tn231-a",
+   "from_frame": 24,
+   "seed": 5202,
+   "prompt": "TV news footage, close-up of a grey-haired man in a suit and tie: he talks to the camera, blinks and nods slightly. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn259-a",
+   "mode": "i2v",
+   "image": "src/today/n259.png",
+   "seed": 5210,
+   "frames": 25,
+   "prompt": "TV news footage, close-up of a smiling bald man in a suit: he talks, smiles, nods and blinks. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn259-1",
+   "mode": "pinloop",
+   "from_clip": "tn259-a",
+   "from_frame": 24,
+   "seed": 5211,
+   "prompt": "TV news footage, close-up of a smiling bald man in a suit: he talks, smiles, nods and blinks. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tn259-2",
+   "mode": "pinloop",
+   "from_clip": "tn259-a",
+   "from_frame": 24,
+   "seed": 5212,
+   "prompt": "TV news footage, close-up of a smiling bald man in a suit: he talks, smiles, nods and blinks. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-324-a",
+   "mode": "i2v",
+   "image": "src/today/w0-324.png",
+   "seed": 5220,
+   "frames": 25,
+   "prompt": "TV news footage of an old painting on display: camera flashes pop and light flickers across it, shadows of people pass in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-324-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-324-a",
+   "from_frame": 24,
+   "seed": 5221,
+   "prompt": "TV news footage of an old painting on display: camera flashes pop and light flickers across it, shadows of people pass in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-324-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-324-a",
+   "from_frame": 24,
+   "seed": 5222,
+   "prompt": "TV news footage of an old painting on display: camera flashes pop and light flickers across it, shadows of people pass in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-261-a",
+   "mode": "i2v",
+   "image": "src/today/w0-261.png",
+   "seed": 5230,
+   "frames": 25,
+   "prompt": "TV news footage of a woman in a green headscarf at an event: she talks, smiles, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-261-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-261-a",
+   "from_frame": 24,
+   "seed": 5231,
+   "prompt": "TV news footage of a woman in a green headscarf at an event: she talks, smiles, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-261-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-261-a",
+   "from_frame": 24,
+   "seed": 5232,
+   "prompt": "TV news footage of a woman in a green headscarf at an event: she talks, smiles, nods and looks around. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-183-a",
+   "mode": "i2v",
+   "image": "src/today/w0-183.png",
+   "seed": 5240,
+   "frames": 25,
+   "prompt": "TV news footage of a man in a dark suit: he talks, nods and blinks, looking at someone beside the camera. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-183-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-183-a",
+   "from_frame": 24,
+   "seed": 5241,
+   "prompt": "TV news footage of a man in a dark suit: he talks, nods and blinks, looking at someone beside the camera. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-183-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-183-a",
+   "from_frame": 24,
+   "seed": 5242,
+   "prompt": "TV news footage of a man in a dark suit: he talks, nods and blinks, looking at someone beside the camera. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-226-a",
+   "mode": "i2v",
+   "image": "src/today/w0-226.png",
+   "seed": 5250,
+   "frames": 25,
+   "prompt": "Aerial TV news footage of a city along the sea: waves roll in along the sea wall, cloud shadows drift over the buildings, traffic moves along the roads. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-226-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-226-a",
+   "from_frame": 24,
+   "seed": 5251,
+   "prompt": "Aerial TV news footage of a city along the sea: waves roll in along the sea wall, cloud shadows drift over the buildings, traffic moves along the roads. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-226-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-226-a",
+   "from_frame": 24,
+   "seed": 5252,
+   "prompt": "Aerial TV news footage of a city along the sea: waves roll in along the sea wall, cloud shadows drift over the buildings, traffic moves along the roads. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-203-1",
+   "mode": "i2v",
+   "image": "src/today/w0-203.png",
+   "seed": 5261,
+   "prompt": "Time-lapse footage of a palace facade: clouds race across the sky, shadows sweep over the building, people walk past in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-203-2",
+   "mode": "i2v",
+   "image": "src/today/w0-203.png",
+   "seed": 5262,
+   "prompt": "Time-lapse footage of a palace facade: clouds race across the sky, shadows sweep over the building, people walk past in front. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-347-1",
+   "mode": "i2v",
+   "image": "src/today/w0-347.png",
+   "seed": 5271,
+   "prompt": "TV news footage of a road lined with bare trees: cars drive past along the road, the branches sway in the wind, people walk by. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-347-2",
+   "mode": "i2v",
+   "image": "src/today/w0-347.png",
+   "seed": 5272,
+   "prompt": "TV news footage of a road lined with bare trees: cars drive past along the road, the branches sway in the wind, people walk by. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-281-a",
+   "mode": "i2v",
+   "image": "src/today/w0-281.png",
+   "seed": 5280,
+   "frames": 25,
+   "prompt": "TV news footage of an industrial site with a tall tower: steam and smoke billow and drift from the tower, flags and the grass move in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-281-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-281-a",
+   "from_frame": 24,
+   "seed": 5281,
+   "prompt": "TV news footage of an industrial site with a tall tower: steam and smoke billow and drift from the tower, flags and the grass move in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-281-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-281-a",
+   "from_frame": 24,
+   "seed": 5282,
+   "prompt": "TV news footage of an industrial site with a tall tower: steam and smoke billow and drift from the tower, flags and the grass move in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-56-1",
+   "mode": "i2v",
+   "image": "src/today/w0-56.png",
+   "seed": 5291,
+   "prompt": "Time-lapse footage of a square with colourful onion-domed towers: clouds race across the sky, crowds of people cross the square. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-56-2",
+   "mode": "i2v",
+   "image": "src/today/w0-56.png",
+   "seed": 5292,
+   "prompt": "Time-lapse footage of a square with colourful onion-domed towers: clouds race across the sky, crowds of people cross the square. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-119-a",
+   "mode": "i2v",
+   "image": "src/today/w0-119.png",
+   "seed": 5300,
+   "frames": 25,
+   "prompt": "TV news footage of an ornate carved and patterned wall: moving light and camera flashes play across the carving, shadows of people pass over it. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-119-1",
+   "mode": "pinloop",
+   "from_clip": "tw0-119-a",
+   "from_frame": 24,
+   "seed": 5301,
+   "prompt": "TV news footage of an ornate carved and patterned wall: moving light and camera flashes play across the carving, shadows of people pass over it. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-119-2",
+   "mode": "pinloop",
+   "from_clip": "tw0-119-a",
+   "from_frame": 24,
+   "seed": 5302,
+   "prompt": "TV news footage of an ornate carved and patterned wall: moving light and camera flashes play across the carving, shadows of people pass over it. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-200-1",
+   "mode": "i2v",
+   "image": "src/today/w0-200.png",
+   "seed": 5311,
+   "prompt": "Aerial time-lapse footage of a city: cloud shadows sweep across the buildings and traffic streams along the streets. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tw0-200-2",
+   "mode": "i2v",
+   "image": "src/today/w0-200.png",
+   "seed": 5312,
+   "prompt": "Aerial time-lapse footage of a city: cloud shadows sweep across the buildings and traffic streams along the streets. Static camera on a tripod; the camera does not move or zoom."
+  }
+ ]
+}

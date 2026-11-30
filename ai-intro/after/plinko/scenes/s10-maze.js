@@ -6,11 +6,51 @@
 const AF = window.AF, U = AF.util, ST = AF.STORY, COL = AF.COL;
 const C = ST.HALF2.maze, H = () => AF.H2;
 
-// the Revit maze, shared by s10–s13: 11 × 7 cells, you at the left middle, the task at the right middle
+// the Revit maze, shared by s10–s13: 15 × 9 cells (it was 11 × 7; made more complex at the user's board note, 30 Nov
+// 2026: "make maze more complex"), you at the left middle, the task at the right middle. Its path winds: 73 cells.
+AF.H2.REVIT = { cols: 15, rows: 9, seed: 1966, loops: 2, mid: 4 };
 AF.H2.revit = () => {
-  const M = AF.H2.maze(11, 7, 1966, { cs: 1, loops: 4, si: 0, sj: 3 });
-  M.start = [0, 3]; M.goal = [10, 3];
+  const V = AF.H2.REVIT, M = AF.H2.maze(V.cols, V.rows, V.seed, { cs: 1, loops: V.loops, si: 0, sj: V.mid });
+  M.mid = V.mid; M.start = [0, V.mid]; M.goal = [V.cols - 1, V.mid];
   return M;
+};
+// its two openings, at the start and the goal
+AF.H2.revitGap = (M) => [[0, M.mid, 'l'], [M.cols - 1, M.mid, 'r']];
+
+// The steps of the task as icons on the maze itself, where the walk stops for each (the user's note: "rather than
+// labels 1 2 3, use icons on the maze itself"): the Architecture tab, the Wall tool, a click for the start, a click
+// for the end (the wall's line drawn between them), the type typed in, done. Size in world units (a cell is 1).
+const ICON = ['tab', 'wall', 'clickStart', 'clickEnd', 'type', 'done'];
+const cursor = (R, x, y, s, st) => R.path([[x, y], [x, y - 0.95 * s], [x + 0.26 * s, y - 0.7 * s], [x + 0.46 * s, y - 1.1 * s],
+  [x + 0.62 * s, y - 1.02 * s], [x + 0.42 * s, y - 0.62 * s], [x + 0.76 * s, y - 0.62 * s]], { close: true, fill: st.fill, color: st.color, px: st.px, alpha: st.alpha });
+AF.H2.stepIcon = (R, kind, x, y, a, o = {}) => {
+  if (a <= 0.003) return;
+  const s = o.s ?? 0.34, color = o.color || AF.H2.PATH, st = { color, px: o.px ?? 1.6, alpha: a, fill: 'rgba(0,0,0,0.85)' };
+  R.dot(x, y, s * 1.25, { color: '#000', alpha: 0.85 * a });                         // a dark spot behind it, over the trail
+  if (kind === 'tab') {                                                                 // a ribbon tab
+    AF.H2.rect(R, x - s, y - s * 0.62, x + s, y + s * 0.28, st);
+    R.path([[x - s, y + s * 0.28], [x - s, y + s * 0.62], [x - s * 0.15, y + s * 0.62], [x - s * 0.15, y + s * 0.28]], { close: true, fill: color, color, px: st.px, alpha: a });
+    R.line(x - s * 0.7, y - s * 0.17, x + s * 0.7, y - s * 0.17, { color, px: 1, alpha: a * 0.6 });
+  } else if (kind === 'wall') {
+    AF.H2.wallIcon(R, x, y, a, s);
+  } else if (kind === 'clickStart') {                                                   // the pointer, a dot where it clicks
+    R.dot(x - s * 0.35, y + s * 0.45, s * 0.16, { color, alpha: a });
+    cursor(R, x - s * 0.35, y + s * 0.45, s * 1.05, st);
+  } else if (kind === 'clickEnd') {                                                     // the line drawn from the first click
+    R.line(x - s * 1.1, y + s * 0.45, x - s * 0.35, y + s * 0.45, { color, px: 2, alpha: a });
+    R.dot(x - s * 1.1, y + s * 0.45, s * 0.13, { color, alpha: a });
+    R.dot(x - s * 0.35, y + s * 0.45, s * 0.16, { color, alpha: a });
+    cursor(R, x - s * 0.35, y + s * 0.45, s * 1.05, st);
+  } else if (kind === 'type') {                                                         // a keyboard
+    AF.H2.rect(R, x - s, y - s * 0.6, x + s, y + s * 0.6, st);
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 5; k++) {
+      const kx = x - s * 0.78 + k * s * 0.39, ky = y + s * 0.3 - r * s * 0.36;
+      R.path([[kx, ky], [kx + s * 0.26, ky], [kx + s * 0.26, ky - s * 0.22], [kx, ky - s * 0.22]], { close: true, fill: color, color, px: 0.8, alpha: a * 0.8 });
+    }
+    R.line(x - s * 0.5, y - s * 0.38, x + s * 0.5, y - s * 0.38, { color, px: 2, alpha: a * 0.8 });
+  } else if (kind === 'done') {                                                         // a tick
+    R.path([[x - s * 0.7, y], [x - s * 0.2, y - s * 0.5], [x + s * 0.75, y + s * 0.55]], { color: AF.H2.GOOD, px: 3, alpha: a });
+  }
 };
 // a walk along a path with stops: speed in world units per second, a pause at each stop; t → { u, stop, k }
 AF.H2.walk = (P, stops, t0, speed, pause) => {
@@ -42,38 +82,31 @@ AF.scene({
     // from just outside the left opening to just outside the right one
     const P = (S.P = H().poly([[cells[0][0] - 1.1, cells[0][1]], ...cells, [cells[cells.length - 1][0] + 1.1, cells[cells.length - 1][1]]]));
     S.stops = C.steps.map((_, k) => 1.1 + ((P.len - 1.1) * (k + 1)) / C.steps.length);
-    S.W = H().walk(P, S.stops, 2.6, 3.4, 0.75);
+    // the long way round, walked in about nine and a half seconds whatever its length
+    S.W = H().walk(P, S.stops, 2.6, Math.max(3.4, (P.len - 1.1) / 9.5), 0.75);
     const b = M.box();
-    S.box = { x0: b.x0 - 1.6, x1: b.x1 + 1.8, y0: b.y0 - 1.9, y1: b.y1 + 0.4 };
+    S.box = { x0: b.x0 - 1.6, x1: b.x1 + 1.8, y0: b.y0 - 0.9, y1: b.y1 + 0.4 };
     S.cam.set(H().fit(S.box));
     // the walls draw in, in a random order
     S.order = new Map(); [...M.walls].forEach((k) => S.order.set(k, S.rng()));
   },
   draw(S, R) {
     const M = S.M, P = S.P, t = S.t, h = H();
-    h.drawMaze(R, M, { fade: (k) => U.clamp((t * 1.2 - S.order.get(k)) * 3), gap: [[0, 3, 'l'], [10, 3, 'r']], alpha: U.clamp(t * 2) });
+    h.drawMaze(R, M, { fade: (k) => U.clamp((t * 1.2 - S.order.get(k)) * 3), gap: h.revitGap(M), alpha: U.clamp(t * 2) });
     const [sx, sy] = M.c(M.start), [gx, gy] = M.c(M.goal);
     const w = S.W.at(t), a0 = h.k(t, 1.6, 2.2);
-    // the trail walked so far, the steps passed, the ball
+    // the trail walked so far, the ball
     if (w.u > 0) h.drawPoly(R, P.part(0, w.u), { color: h.PATH, width: 0.09, alpha: 0.85 });
+    // the steps, as icons on the maze where the walk stops for each: faint ahead, amber once passed, bright (and
+    // named under it) while the walk is there
+    const iconA = h.k(t, 1.6, 2.4);
     S.stops.forEach((u, k) => {
-      if (k > w.k) return;
-      const [x, y] = P.at(u), last = k === S.stops.length - 1;
-      if (k === w.k) h.click(R, x, y, w.stopT / 0.6);
-      if (!last) { R.dot(x, y, 0.2, { color: '#000', alpha: 0.9 }); R.text(String(k + 1), x, y, { font: 'mono', size: 0.32, align: 'center', base: 'middle', color: k === w.k ? COL.text : h.PATH, glow: 0.5 }); }
+      const [x, y] = P.at(u), cur = k === w.k, passed = k <= w.k, last = k === S.stops.length - 1;   // w.k: the last stop reached
+      if (last) return;                                                // the goal shows its own tick
+      if (cur) h.click(R, x, y, w.stopT / 0.6);
+      h.stepIcon(R, ICON[k], x, y, iconA * (passed ? 1 : 0.32), { color: cur && w.stopT >= 0 ? COL.text : h.PATH });
+      if (cur && w.stopT >= 0) R.text(C.steps[k], x, y - 0.62, { font: 'mono', size: 0.26, align: 'center', color: COL.text, alpha: U.clamp(w.stopT * 4), glow: 0.4 });
     });
-    // the clicks so far, as a log under the maze
-    const b = M.box(), logY = b.y0 - 0.75, items = C.steps.slice(0, Math.max(0, w.k + 1));
-    // two rows of three, each centred
-    const sz = 0.36, sep = '  ›  ';
-    for (let row = 0; row < 2; row++) {
-      const ks = [0, 1, 2].map((q) => row * 3 + q), strs = ks.map((k) => `${k + 1} ${C.steps[k]}` + (k % 3 < 2 ? sep : ''));
-      let x = -strs.reduce((m, q) => m + R.measure(q, sz, 'mono'), 0) / 2;
-      ks.forEach((k, q) => {
-        if (k < items.length) R.text(strs[q], x, logY - row * 0.55, { font: 'mono', size: sz, color: k === w.k ? COL.text : COL.sub, alpha: k === w.k ? U.clamp(w.stopT * 4 + (w.stopT < 0 ? 1 : 0)) : 0.8, glow: k === w.k ? 0.4 : 0 });
-        x += R.measure(strs[q], sz, 'mono');
-      });
-    }
     h.wallIcon(R, gx + 1.45, gy, h.k(t, 1.2, 1.8) * (w.k >= S.stops.length - 1 ? 1 : 0.45));
     R.text(C.goal, gx + 1.6, gy - 0.75, { font: 'mono', size: 0.3, align: 'center', color: COL.sub, alpha: h.k(t, 1.2, 1.8) });
     const [bx, by] = P.at(w.u);

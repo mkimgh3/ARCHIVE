@@ -10,6 +10,9 @@
 //   photo   today.jpg (SCREENS.today.image), only while no frame has ever been saved and there is no camera
 // It all happens by itself: a failure falls back to the saved frame, the camera is tried again every few seconds
 // (and whenever a camera is plugged in), and once it works today's screen is live again.
+// The camera is only on while today's screen can be seen: a moment after the talk leaves it, the camera is let go
+// (its light goes off, other apps can use it), and it opens again as soon as today's screen comes back into view.
+// Until its first new picture, today's screen keeps the last one it showed.
 // Keys: C holds the saved frame instead of the live picture (C again: live). H shows the camera's state.
 //
 // In the room: serve this folder (python3 -m http.server 8765) and open http://localhost:8765/#full in Chrome.
@@ -28,14 +31,16 @@ const MAXW = 1920;              // today's picture is at most this wide, whateve
 const SETTLE = 2500;            // ms of live picture before the first frame is saved (exposure and colour settle)
 const STALL = 2500;             // ms without a new frame: the camera has frozen
 const RETRY = 3000;             // ms between tries while the camera isn't working
+const SLEEP_AFTER = 1500;       // ms with today's screen out of view before the camera is let go
 
 const opt = { camera: 'logitech', mirror: true, photo: '' };
 let want = [];                  // pieces of the camera's name to look for
 let started = false, opening = false, retryTimer = 0;
 let mode = 'none';              // what today's screen shows: live, saved, photo, none (the page's own stand-in)
-let camState = 'off';           // off, asking, live, frozen, failed
+let camState = 'off';           // off, asking, live, frozen, failed, asleep (let go while today's screen is out of view)
 let reason = '', camLabel = '', camSize = '';
 let hold = false;
+let asleep = false, lastSeenAt = 0;
 
 let video = null, stream = null, track = null;
 let rvfcSeen = false, newFrame = false, lastFrameAt = 0, firstLiveAt = 0, lastFit = 0;
@@ -157,7 +162,7 @@ const gum = (id) => navigator.mediaDevices.getUserMedia({
 const stopStream = (s) => { if (s) s.getTracks().forEach((t) => { try { t.stop(); } catch (e) { /* gone already */ } }); };
 
 async function open() {
-  if (opening || camState === 'live' || camState === 'frozen') return;
+  if (asleep || opening || camState === 'live' || camState === 'frozen') return;
   clearTimeout(retryTimer); retryTimer = 0;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     return fail({ name: 'NoCameraAPI', message: 'this browser gives the page no camera (open it in Safari or Chrome, from https:// or http://localhost)' });
@@ -177,6 +182,7 @@ async function open() {
         try { const s2 = await gum(id2); stopStream(s); s = s2; } catch (e) { /* keep the one that works */ }
       }
     }
+    if (asleep) { stopStream(s); camState = 'asleep'; return; }   // the talk moved on while it was opening
     attach(s);
   } catch (e) {
     stopStream(s);
@@ -232,6 +238,7 @@ function lost(e) {
 }
 
 function fail(e) {
+  if (asleep) { camState = 'asleep'; return; }          // let go on purpose meanwhile: nothing to retry
   camState = 'failed';
   const was = reason;
   reason = `${e && e.name ? e.name : 'Error'}: ${e && e.message ? e.message : e}`;
@@ -241,6 +248,27 @@ function fail(e) {
   const blocked = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NoCameraAPI');
   if (!blocked && !retryTimer) retryTimer = setTimeout(() => { retryTimer = 0; open(); }, RETRY);
 }
+
+// let the camera go: today's screen keeps the last picture it showed (mode stays as it was)
+function sleep() {
+  if (asleep) return;
+  asleep = true;
+  clearTimeout(retryTimer); retryTimer = 0;
+  stopStream(stream); stream = null; track = null;
+  if (video) video.srcObject = null;
+  camState = 'asleep'; reason = '';
+  console.info('livecam: camera off (today\'s screen is out of view)');
+}
+// today's screen is back in view: open the camera again
+function wake() {
+  if (!asleep) return;
+  asleep = false;
+  camState = 'off';
+  console.info('livecam: camera on again (today\'s screen is back)');
+  open();
+}
+// checked on a timer, not only when index.html asks for a picture: the plinko part, for one, never asks
+setInterval(() => { if (started && !asleep && now() - lastSeenAt > SLEEP_AFTER) sleep(); }, 500);
 
 // a hidden tab gets no frames: don't take that for a frozen camera
 document.addEventListener('visibilitychange', () => { lastFrameAt = now(); });
@@ -301,8 +329,8 @@ window.LIVECAM = {
   // index.html, every frame: seen (today's screen is on the view, big enough to matter) and fit (0 full screen →
   // 1 its place on the wall). Returns today's picture when it has changed, else null.
   pull(seen, fit) {
-    if (seen && !started) this.start();
     const t = now();
+    if (seen) { lastSeenAt = t; if (!started) this.start(); else if (asleep) wake(); }
     // the talk starts: the first move off the full-screen picture saves the frame just before it
     if (mode === 'live' && fit > 0.002 && lastFit <= 0.002) saveFrame('start of the talk');
     lastFit = fit;
@@ -343,6 +371,7 @@ window.LIVECAM = {
   },
   status() {
     const cam = camState === 'live' ? `live: ${camLabel} ${camSize}` : camState === 'off' ? 'off (starts when today’s screen shows)'
+      : camState === 'asleep' ? 'off: today’s screen is out of view (on again when it comes back)'
       : camState === 'asking' ? (reason ? `trying again (last time: ${reason})` : 'starting (allow the camera if Chrome asks)')
       : `${camState}: ${reason}`;
     return `camera ${cam}\ntoday shows ${hold ? 'the saved frame (C: live)' : mode}${savedOk ? ` · saved frame ${savedWhen}` : ' · no frame saved yet'}`;

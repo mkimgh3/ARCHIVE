@@ -1,0 +1,202 @@
+[
+ {
+  "name": "h1966-01-0",
+  "day": "1965-11-14",
+  "row": 70,
+  "col": 14,
+  "desktop": true,
+  "dist": 2.29,
+  "fav": false,
+  "when": "1965-07"
+ },
+ {
+  "name": "h1966-02-0",
+  "day": "1965-11-15",
+  "row": 70,
+  "col": 15,
+  "desktop": true,
+  "dist": 1.94,
+  "fav": false,
+  "when": "1965-07"
+ },
+ {
+  "name": "h1966-03-0",
+  "day": "1965-11-16",
+  "row": 70,
+  "col": 16,
+  "desktop": true,
+  "dist": 2.29,
+  "fav": false,
+  "when": "1965-08"
+ },
+ {
+  "name": "h1966-04-0",
+  "day": "1965-12-13",
+  "row": 71,
+  "col": 13,
+  "desktop": true,
+  "dist": 2.63,
+  "fav": false,
+  "when": "1965-08"
+ },
+ {
+  "name": "h1966-05-0",
+  "day": "1965-12-14",
+  "row": 71,
+  "col": 14,
+  "desktop": true,
+  "dist": 1.56,
+  "fav": false,
+  "when": "1965-08"
+ },
+ {
+  "name": "c1966-02-0",
+  "day": "1965-12-15",
+  "row": 71,
+  "col": 15,
+  "desktop": true,
+  "dist": 0.97,
+  "fav": false,
+  "when": "1965-08"
+ },
+ {
+  "name": "h1966-06-0",
+  "day": "1965-12-16",
+  "row": 71,
+  "col": 16,
+  "desktop": true,
+  "dist": 1.56,
+  "fav": false,
+  "when": "1965-09"
+ },
+ {
+  "name": "h1966-07-0",
+  "day": "1965-12-17",
+  "row": 71,
+  "col": 17,
+  "desktop": true,
+  "dist": 2.63,
+  "fav": false,
+  "when": "1965-10"
+ },
+ {
+  "name": "h1966-09-0",
+  "day": "1966-01-13",
+  "row": 72,
+  "col": 13,
+  "desktop": true,
+  "dist": 2.44,
+  "fav": false,
+  "when": "1965-10"
+ },
+ {
+  "name": "h1966-11-0",
+  "day": "1966-01-14",
+  "row": 72,
+  "col": 14,
+  "desktop": true,
+  "dist": 1.22,
+  "fav": false,
+  "when": "1965-11"
+ },
+ {
+  "name": "h1966-12-0",
+  "day": "1966-01-16",
+  "row": 72,
+  "col": 16,
+  "desktop": true,
+  "dist": 1.22,
+  "fav": false,
+  "when": "1965-11"
+ },
+ {
+  "name": "h1966-13-0",
+  "day": "1966-01-17",
+  "row": 72,
+  "col": 17,
+  "desktop": true,
+  "dist": 2.44,
+  "fav": false,
+  "when": "1965-12"
+ },
+ {
+  "name": "h1966-14-0",
+  "day": "1966-02-13",
+  "row": 73,
+  "col": 13,
+  "desktop": true,
+  "dist": 2.63,
+  "fav": false,
+  "when": "1965-12"
+ },
+ {
+  "name": "h1966-15-0",
+  "day": "1966-02-14",
+  "row": 73,
+  "col": 14,
+  "desktop": true,
+  "dist": 1.56,
+  "fav": false,
+  "when": "1966-01"
+ },
+ {
+  "name": "h1966-16-0",
+  "day": "1966-02-15",
+  "row": 73,
+  "col": 15,
+  "desktop": true,
+  "dist": 0.97,
+  "fav": false,
+  "when": "1966-01"
+ },
+ {
+  "name": "h1966-19-0",
+  "day": "1966-02-16",
+  "row": 73,
+  "col": 16,
+  "desktop": true,
+  "dist": 1.56,
+  "fav": false,
+  "when": "1966-04"
+ },
+ {
+  "name": "h1966-20-0",
+  "day": "1966-02-17",
+  "row": 73,
+  "col": 17,
+  "desktop": true,
+  "dist": 2.63,
+  "fav": false,
+  "when": "1966-05"
+ },
+ {
+  "name": "h1966-21-0",
+  "day": "1966-03-14",
+  "row": 74,
+  "col": 14,
+  "desktop": true,
+  "dist": 2.29,
+  "fav": false,
+  "when": "1966-06"
+ },
+ {
+  "name": "h1966-22-0",
+  "day": "1966-03-15",
+  "row": 74,
+  "col": 15,
+  "desktop": true,
+  "dist": 1.94,
+  "fav": false,
+  "when": "1966-06"
+ },
+ {
+  "name": "h1966-23-0",
+  "day": "1966-03-16",
+  "row": 74,
+  "col": 16,
+  "desktop": true,
+  "dist": 2.29,
+  "fav": false,
+  "when": "1966-07"
+ }
+]

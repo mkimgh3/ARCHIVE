@@ -1,0 +1,8 @@
+# working files: the clips as ComfyUI made them, the photos they started from, previews and measuring runs
+raw/
+src/
+test/*-loop.mp4
+visibility/run-*.json
+visibility/screens.json
+visibility/sources.json
+visibility/path.json

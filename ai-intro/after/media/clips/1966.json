@@ -1,0 +1,432 @@
+{
+ "defaults": {
+  "width": 640,
+  "height": 480,
+  "fps": 24,
+  "fast": true,
+  "frames": 121,
+  "look": "1960s"
+ },
+ "jobs": [
+  {
+   "id": "th1966-01-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-01-0.png",
+   "seed": 6001,
+   "prompt": "1960s colour TV news footage, film grain. A rocket lifts off from its launch tower on a bright column of fire, climbing straight up and out of the top of the picture; smoke and steam billow out across the pad. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-01-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-01-0.png",
+   "seed": 6002,
+   "prompt": "1960s colour TV news footage, film grain. A rocket lifts off from its launch tower on a bright column of fire, climbing straight up and out of the top of the picture; smoke and steam billow out across the pad. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-02-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-02-0.png",
+   "seed": 6010,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. A young folk singer with a harmonica holder plays guitar and sings on a stage under red stage light; his head and shoulders move with the music, the light flickers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-02-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-02-0-a",
+   "from_frame": 24,
+   "seed": 6011,
+   "prompt": "1960s colour TV news footage, film grain. A young folk singer with a harmonica holder plays guitar and sings on a stage under red stage light; his head and shoulders move with the music, the light flickers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-02-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-02-0-a",
+   "from_frame": 24,
+   "seed": 6012,
+   "prompt": "1960s colour TV news footage, film grain. A young folk singer with a harmonica holder plays guitar and sings on a stage under red stage light; his head and shoulders move with the music, the light flickers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-03-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-03-0.png",
+   "seed": 6020,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. A four-piece band plays on a stage in a packed stadium: they strum their guitars, sing into the microphones and move to the beat; the huge crowd behind screams and waves. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-03-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-03-0-a",
+   "from_frame": 24,
+   "seed": 6021,
+   "prompt": "1960s black-and-white TV news footage, film grain. A four-piece band plays on a stage in a packed stadium: they strum their guitars, sing into the microphones and move to the beat; the huge crowd behind screams and waves. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-03-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-03-0-a",
+   "from_frame": 24,
+   "seed": 6022,
+   "prompt": "1960s black-and-white TV news footage, film grain. A four-piece band plays on a stage in a packed stadium: they strum their guitars, sing into the microphones and move to the beat; the huge crowd behind screams and waves. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-04-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-04-0.png",
+   "seed": 6030,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. Men in suits crowd around a desk at a signing ceremony; the man at the desk signs papers and hands out pens, people lean in, talk, smile and shake hands; camera flashes go off. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-04-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-04-0-a",
+   "from_frame": 24,
+   "seed": 6031,
+   "prompt": "1960s black-and-white TV news footage, film grain. Men in suits crowd around a desk at a signing ceremony; the man at the desk signs papers and hands out pens, people lean in, talk, smile and shake hands; camera flashes go off. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-04-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-04-0-a",
+   "from_frame": 24,
+   "seed": 6032,
+   "prompt": "1960s black-and-white TV news footage, film grain. Men in suits crowd around a desk at a signing ceremony; the man at the desk signs papers and hands out pens, people lean in, talk, smile and shake hands; camera flashes go off. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-05-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-05-0.png",
+   "seed": 6040,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers walk in a line down a wide city street while thick black smoke billows up from burning buildings behind them; the smoke rolls and drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-05-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-05-0-a",
+   "from_frame": 24,
+   "seed": 6041,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers walk in a line down a wide city street while thick black smoke billows up from burning buildings behind them; the smoke rolls and drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-05-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-05-0-a",
+   "from_frame": 24,
+   "seed": 6042,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers walk in a line down a wide city street while thick black smoke billows up from burning buildings behind them; the smoke rolls and drifts. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tc1966-02-0-a",
+   "mode": "i2v",
+   "image": "src/1966/c1966-02-0.png",
+   "seed": 6050,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. A 1960s computer room: the tape reels on the big machines spin, stop and spin again, lights blink on the panels, engineers in white shirts read printouts, turn and talk to each other. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tc1966-02-0-1",
+   "mode": "pinloop",
+   "from_clip": "tc1966-02-0-a",
+   "from_frame": 24,
+   "seed": 6051,
+   "prompt": "1960s black-and-white TV news footage, film grain. A 1960s computer room: the tape reels on the big machines spin, stop and spin again, lights blink on the panels, engineers in white shirts read printouts, turn and talk to each other. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "tc1966-02-0-2",
+   "mode": "pinloop",
+   "from_clip": "tc1966-02-0-a",
+   "from_frame": 24,
+   "seed": 6052,
+   "prompt": "1960s black-and-white TV news footage, film grain. A 1960s computer room: the tape reels on the big machines spin, stop and spin again, lights blink on the panels, engineers in white shirts read printouts, turn and talk to each other. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-06-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-06-0.png",
+   "seed": 6061,
+   "prompt": "1960s colour TV news footage, film grain. After a hurricane, a woman and children wade forward through floodwater past wooden houses, carrying their belongings; ripples spread across the water, grey clouds drift. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-06-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-06-0.png",
+   "seed": 6062,
+   "prompt": "1960s colour TV news footage, film grain. After a hurricane, a woman and children wade forward through floodwater past wooden houses, carrying their belongings; ripples spread across the water, grey clouds drift. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-07-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-07-0.png",
+   "seed": 6070,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. The Pope in white speaks at a podium before an assembly, gestures with both hands, looks up and around the hall, then back to his papers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-07-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-07-0-a",
+   "from_frame": 24,
+   "seed": 6071,
+   "prompt": "1960s colour TV news footage, film grain. The Pope in white speaks at a podium before an assembly, gestures with both hands, looks up and around the hall, then back to his papers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-07-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-07-0-a",
+   "from_frame": 24,
+   "seed": 6072,
+   "prompt": "1960s colour TV news footage, film grain. The Pope in white speaks at a podium before an assembly, gestures with both hands, looks up and around the hall, then back to his papers. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-09-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-09-0.png",
+   "seed": 6081,
+   "prompt": "1960s black-and-white TV news footage, film grain. Protesters march toward the camera along a city street carrying a big banner, chanting, shouting and raising their fists; people watch from the pavement. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-09-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-09-0.png",
+   "seed": 6082,
+   "prompt": "1960s black-and-white TV news footage, film grain. Protesters march toward the camera along a city street carrying a big banner, chanting, shouting and raising their fists; people watch from the pavement. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-11-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-11-0.png",
+   "seed": 6090,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers crouch low in tall grass, look around and shift their positions; one raises his head, smoke drifts across the field and the grass bends in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-11-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-11-0-a",
+   "from_frame": 24,
+   "seed": 6091,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers crouch low in tall grass, look around and shift their positions; one raises his head, smoke drifts across the field and the grass bends in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-11-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-11-0-a",
+   "from_frame": 24,
+   "seed": 6092,
+   "prompt": "1960s black-and-white TV news footage, film grain. Soldiers crouch low in tall grass, look around and shift their positions; one raises his head, smoke drifts across the field and the grass bends in the wind. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-12-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-12-0.png",
+   "seed": 6100,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. Two boxers in a ring trade punches, bob, weave and circle each other; the crowd and the photographers at ringside lean in and react, camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-12-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-12-0-a",
+   "from_frame": 24,
+   "seed": 6101,
+   "prompt": "1960s colour TV news footage, film grain. Two boxers in a ring trade punches, bob, weave and circle each other; the crowd and the photographers at ringside lean in and react, camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-12-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-12-0-a",
+   "from_frame": 24,
+   "seed": 6102,
+   "prompt": "1960s colour TV news footage, film grain. Two boxers in a ring trade punches, bob, weave and circle each other; the crowd and the photographers at ringside lean in and react, camera flashes pop. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-13-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-13-0.png",
+   "seed": 6111,
+   "prompt": "1960s colour TV news footage, film grain. Footage from space: a Gemini spacecraft drifts slowly across the frame above the Earth, small thruster puffs fire, the clouds on the Earth below slide past. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-13-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-13-0.png",
+   "seed": 6112,
+   "prompt": "1960s colour TV news footage, film grain. Footage from space: a Gemini spacecraft drifts slowly across the frame above the Earth, small thruster puffs fire, the clouds on the Earth below slide past. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-14-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-14-0.png",
+   "seed": 6120,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. A 1965 TV cartoon with flat colours. Snow falls gently; the boy in the red shirt looks at the little tree and sighs, the small boy with the blanket sways and smiles, the trees sway. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-14-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-14-0-a",
+   "from_frame": 24,
+   "seed": 6121,
+   "prompt": "1960s colour TV news footage, film grain. A 1965 TV cartoon with flat colours. Snow falls gently; the boy in the red shirt looks at the little tree and sighs, the small boy with the blanket sways and smiles, the trees sway. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-14-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-14-0-a",
+   "from_frame": 24,
+   "seed": 6122,
+   "prompt": "1960s colour TV news footage, film grain. A 1965 TV cartoon with flat colours. Snow falls gently; the boy in the red shirt looks at the little tree and sighs, the small boy with the blanket sways and smiles, the trees sway. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-15-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-15-0.png",
+   "seed": 6130,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. A 1966 TV series. Batman and Robin in costume burst into a room, stop, look around, point and gesture dramatically, then turn to each other and talk. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-15-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-15-0-a",
+   "from_frame": 24,
+   "seed": 6131,
+   "prompt": "1960s colour TV news footage, film grain. A 1966 TV series. Batman and Robin in costume burst into a room, stop, look around, point and gesture dramatically, then turn to each other and talk. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-15-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-15-0-a",
+   "from_frame": 24,
+   "seed": 6132,
+   "prompt": "1960s colour TV news footage, film grain. A 1966 TV series. Batman and Robin in costume burst into a room, stop, look around, point and gesture dramatically, then turn to each other and talk. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-16-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-16-0.png",
+   "seed": 6140,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. A woman in a white sari sits at her desk, talks, smiles, gestures with her hand and looks down at the papers in front of her. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-16-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-16-0-a",
+   "from_frame": 24,
+   "seed": 6141,
+   "prompt": "1960s black-and-white TV news footage, film grain. A woman in a white sari sits at her desk, talks, smiles, gestures with her hand and looks down at the papers in front of her. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-16-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-16-0-a",
+   "from_frame": 24,
+   "seed": 6142,
+   "prompt": "1960s black-and-white TV news footage, film grain. A woman in a white sari sits at her desk, talks, smiles, gestures with her hand and looks down at the papers in front of her. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-19-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-19-0.png",
+   "seed": 6150,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. Young women in miniskirts and patterned clothes walk and dance on a London street, swing their handbags, turn and laugh. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-19-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-19-0-a",
+   "from_frame": 24,
+   "seed": 6151,
+   "prompt": "1960s black-and-white TV news footage, film grain. Young women in miniskirts and patterned clothes walk and dance on a London street, swing their handbags, turn and laugh. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-19-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-19-0-a",
+   "from_frame": 24,
+   "seed": 6152,
+   "prompt": "1960s black-and-white TV news footage, film grain. Young women in miniskirts and patterned clothes walk and dance on a London street, swing their handbags, turn and laugh. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-20-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-20-0.png",
+   "seed": 6160,
+   "frames": 25,
+   "prompt": "1960s black-and-white TV news footage, film grain. A man in a grey tunic stands high above a crowd and waves his raised arm slowly from side to side; the trees and the crowd below move. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-20-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-20-0-a",
+   "from_frame": 24,
+   "seed": 6161,
+   "prompt": "1960s black-and-white TV news footage, film grain. A man in a grey tunic stands high above a crowd and waves his raised arm slowly from side to side; the trees and the crowd below move. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-20-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-20-0-a",
+   "from_frame": 24,
+   "seed": 6162,
+   "prompt": "1960s black-and-white TV news footage, film grain. A man in a grey tunic stands high above a crowd and waves his raised arm slowly from side to side; the trees and the crowd below move. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-21-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-21-0.png",
+   "seed": 6171,
+   "prompt": "1960s black-and-white TV news footage, film grain. Time-lapse on the Moon: the shadows of a spidery lunar lander lengthen and slide across the grey dust as the Sun moves, its antenna slowly turns. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-21-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-21-0.png",
+   "seed": 6172,
+   "prompt": "1960s black-and-white TV news footage, film grain. Time-lapse on the Moon: the shadows of a spidery lunar lander lengthen and slide across the grey dust as the Sun moves, its antenna slowly turns. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-22-0-1",
+   "mode": "i2v",
+   "image": "src/1966/h1966-22-0.png",
+   "seed": 6181,
+   "prompt": "1960s black-and-white TV news footage, film grain. Four young men in patterned happi coats come down the stairs of an airliner, waving to the crowd below; the wind tugs at their coats. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-22-0-2",
+   "mode": "i2v",
+   "image": "src/1966/h1966-22-0.png",
+   "seed": 6182,
+   "prompt": "1960s black-and-white TV news footage, film grain. Four young men in patterned happi coats come down the stairs of an airliner, waving to the crowd below; the wind tugs at their coats. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-23-0-a",
+   "mode": "i2v",
+   "image": "src/1966/h1966-23-0.png",
+   "seed": 6190,
+   "frames": 25,
+   "prompt": "1960s colour TV news footage, film grain. The team captain is carried on his teammates' shoulders, holding the gold trophy high and waving it; the players around him cheer and celebrate, the stadium crowd waves. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-23-0-1",
+   "mode": "pinloop",
+   "from_clip": "th1966-23-0-a",
+   "from_frame": 24,
+   "seed": 6191,
+   "prompt": "1960s colour TV news footage, film grain. The team captain is carried on his teammates' shoulders, holding the gold trophy high and waving it; the players around him cheer and celebrate, the stadium crowd waves. Static camera on a tripod; the camera does not move or zoom."
+  },
+  {
+   "id": "th1966-23-0-2",
+   "mode": "pinloop",
+   "from_clip": "th1966-23-0-a",
+   "from_frame": 24,
+   "seed": 6192,
+   "prompt": "1960s colour TV news footage, film grain. The team captain is carried on his teammates' shoulders, holding the gold trophy high and waving it; the players around him cheer and celebrate, the stadium crowd waves. Static camera on a tripod; the camera does not move or zoom."
+  }
+ ]
+}

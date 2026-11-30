@@ -98,6 +98,28 @@ Far screens are 64×48 and fly past, so a **pool of clips per era**, reused with
 - Re-roll the clips that look fake, by seed. Change the prompt only if a whole scene type looks fake.
 - Then commit the source and the packed files on the TV-sequence branch, and publish for phone review.
 
+## 7. Speed-ups (biggest first; measure each one in the test)
+
+1. **Fast sampling:** use a step-distilled LoRA (Wan Lightning / lightx2v) or the distilled LTX. That is 4–8 steps
+   instead of 20–40, about 4–8× faster. The small loss in quality doesn't show at 192 px.
+2. **Make only what the wall shows:**
+   - 17–25 frames instead of 49–81: the wall plays 16 frames.
+   - The smallest size the model handles well: ~480×352 for the library, 640×480 for the stop screens.
+3. **One generation, many screens:**
+   - Cut one longer clip into 3–4 separate loops.
+   - Crop one wide shot (a crowd, a stadium) into 4 different screens.
+   - Mirror and tint.
+   - Together, about 70 generations instead of 280.
+4. **Runtime tweaks:** fp8 weights, SageAttention, TeaCache or torch.compile. Each gives about 1.3–2×.
+5. **More GPUs:** the batch script splits `jobs.json` so 2–3 office workstations (or a rented cloud GPU) each take a
+   share.
+6. **Never wait:**
+   - Stop screens are generated first.
+   - Until the library is done, the far screens use shader-only motion on the stills.
+   - Packer and wall code get written while the batch runs.
+
+With 1–3, the library is a 1–3 hour run instead of overnight (to confirm in the test).
+
 ## Order of work
 
 1. Setup check and the 4-clip test: about 1 hour, ends at a go / no-go.

@@ -76,6 +76,10 @@ body.hud #hud { display: block; }
 .panel .rows span { display: block; overflow-wrap: anywhere; font-family: "VT323", Consolas, "Lucida Console", monospace;
   font-size: 1.22em; line-height: 1.12; color: #dfe8e4; }
 .panel .rows .reply span { color: #93f2c9; }
+.panel .rows span.alt { color: #5f6b78; padding-left: 1.1em; }
+.panel .rows span.pick { color: #93f2c9; padding-left: 1.1em; text-indent: -1.1em; }
+.panel .tok.cap { color: #eafff5; text-decoration: underline 1px dashed rgba(234, 255, 245, 0.6); text-underline-offset: 0.25em; }
+.panel b em { margin-left: 0.4em; text-transform: none; letter-spacing: 0.02em; }
 .panel em { font-style: normal; color: #8f9bb0; margin-left: 0.6em; }
 /* the visitor's words as ELIZA scans them: not yet reached, under the scan, passed over, a keyword (with rank) */
 .panel .tok { display: inline-block; font-style: normal; padding: 0 0.22em; margin: 0 0.18em 0.18em 0; border-radius: 2px; color: #3e4a55; }
@@ -237,20 +241,27 @@ const ATT_END = 19.6;                              // then it holds, covered
 // 'swap', a family word 'family'); win: the keyword that wins; steps: the rule it then runs, row by row
 const ELIZA_LINES = [
   { who: 'E', text: 'How do you do. Please tell me your problem.' },   // the DOCTOR script's opening line
-  { who: 'Y', text: 'i am afraid AI will replace me', hi: ['i am'], swap: ['me'], keys: { i: 0, me: 'swap' }, win: 'i',
-    steps: [['Pattern', '(*) I am (*)'], ['(2) =', 'afraid AI will replace me'], ['Swap', 'me → you'], ['Template', 'How long have you been (2)?']] },
+  // steps: [label, text] or [label, [options…], chosen] (the reassembly rules ELIZA cycles through for that pattern);
+  // cap: the visitor's words (indices, inclusive) that the pattern's (n) captured, underlined in the scan
+  { who: 'Y', text: 'i am afraid AI will replace me', hi: ['i am'], swap: ['me'], keys: { i: 0, me: 'swap' }, win: 'i', cap: [2, 6, '(2)'],
+    steps: [['Substitute', 'me → you'], ['Decompose', '(0) I AM (0)'], ['(2) =', 'afraid AI will replace you'],
+      ['Reassemble', ['Do you believe it is normal to be (2)?', 'How long have you been (2)?', 'Do you enjoy being (2)?'], 1]] },
   { who: 'E', text: 'How long have you been afraid AI will replace you?', fill: 'afraid AI will replace you' },
   { who: 'Y', text: 'since computers started writing better than me', hi: ['computers'], swap: ['me'], keys: { computers: 50, me: 'swap' }, win: 'computers',
-    steps: [['Template', 'Do computers worry you?']] },
+    steps: [['Substitute', 'me → you'], ['Decompose', '(0) COMPUTER (0)'],
+      ['Reassemble', ['Do computers worry you?', 'Why do you mention computers?', 'What do you think machines have to do with your problem?'], 0]] },
   { who: 'E', text: 'Do computers worry you?' },
-  { who: 'Y', text: 'yes that is what i just said', hi: ['yes'], keys: { yes: 0, i: 0 }, win: 'yes',
-    steps: [['Tie', 'the first one found wins'], ['Template', 'You seem quite positive.']] },
+  { who: 'Y', text: 'yes that is what i just said', hi: ['yes'], keys: { yes: 0, i: 0 }, win: 'yes', cap: [1, 6, '(2)'],
+    steps: [['Tie', 'yes 0 = i 0 · the first found wins'], ['Decompose', '(0) YES (0)'],
+      ['Reassemble', ['You seem quite positive.', 'You are sure.', 'I see.', 'I understand.'], 0]] },
   { who: 'E', text: 'You seem quite positive.' },
-  { who: 'Y', text: 'positive? you are not listening to me', hi: ['you are'], swap: ['me'], keys: { you: 0, are: 0, me: 'swap' }, win: 'you',
-    steps: [['Swap', 'you → I, me → you'], ['Pattern', '(*) I are (*)'], ['(4) =', 'not listening to you'], ['Template', 'What makes you think I am (4)?']] },
+  { who: 'Y', text: 'positive? you are not listening to me', hi: ['you are'], swap: ['me'], keys: { you: 0, are: 0, me: 'swap' }, win: 'you', cap: [3, 6, '(4)'],
+    steps: [['Substitute', 'you → I, me → you'], ['Decompose', '(0) I ARE (0)'], ['(4) =', 'not listening to you'],
+      ['Reassemble', ['What makes you think I am (4)?', 'Does it please you to believe I am (4)?', 'Perhaps you would like to be (4).'], 0]] },
   { who: 'E', text: 'What makes you think I am not listening to you?', fill: 'not listening to you' },
-  { who: 'Y', text: 'you do not understand me', hi: ['you'], swap: ['me'], keys: { you: 0, me: 'swap' }, win: 'you',
-    steps: [['Swap', 'you → I, me → you'], ['Pattern', '(*) I (*) you'], ['(3) =', 'do not understand'], ['Template', 'Does someone else believe I (3) you?']] },
+  { who: 'Y', text: 'you do not understand me', hi: ['you'], swap: ['me'], keys: { you: 0, me: 'swap' }, win: 'you', cap: [1, 3, '(3)'],
+    steps: [['Substitute', 'you → I, me → you'], ['Decompose', '(0) I (0) YOU'], ['(3) =', 'do not understand'],
+      ['Reassemble', ['We were discussing you, not me.', 'Does someone else believe I (3) you?', 'Oh, I (3) you?'], 1]] },
   { who: 'E', text: 'Does someone else believe I do not understand you?', fill: 'do not understand' },
 ];
 // how long each step of the trace beside the screen takes, from when the visitor's line is in (s)
@@ -285,7 +296,7 @@ let ELIZA_END = 0;
       ev.cardAt = tc + 0.35;
       ev.trace = traceTimes(ln);
       ev.hiAt = ev.cardAt + ev.trace.kwAt;                // the keyword lights up as the trace finds it
-      const sw = (ln.steps || []).findIndex((s) => s[0] === 'Swap');
+      const sw = (ln.steps || []).findIndex((s) => s[0] === 'Substitute');
       ev.swapAt = sw >= 0 ? ev.cardAt + ev.trace.steps[sw] : Infinity;
       t = ev.cardAt + ev.trace.dur + 0.2;
     }
@@ -3114,7 +3125,10 @@ function traceRows(ev, dt, reply) {
     const k = keys[w.toLowerCase()];
     if (i > at) return `<i class="tok">${esc(w)}</i>`;
     if (i === at && scanning) return `<i class="tok at">${esc(w)}</i>`;
-    if (k === undefined) return `<i class="tok no">${esc(w)}</i>`;
+    const dec = (ev.steps || []).findIndex((s) => s[0] === 'Decompose'), cap = ev.cap;
+    const capped = cap && dec >= 0 && dt >= tr.steps[dec] && i >= cap[0] && i <= cap[1];
+    const capTag = capped && i === cap[1] ? `<sup>${cap[2]}</sup>` : '';
+    if (k === undefined) return `<i class="tok no${capped ? ' cap' : ''}">${esc(w)}${capTag}</i>`;
     const tag = typeof k === 'number' ? k : k === 'swap' ? '↺' : esc(k);
     return `<i class="tok ${typeof k === 'number' ? 'kw' : 'tag'}">${esc(w)}<sup>${tag}</sup></i>`;
   }).join(''), 'scan'));
@@ -3131,8 +3145,15 @@ function traceRows(ev, dt, reply) {
     }
     out.push(trow('Keyword', txt));
   }
-  (ev.steps || []).forEach(([a, b], j) => { if (dt >= tr.steps[j]) out.push(trow(a, decode(b, (dt - tr.steps[j]) / 0.35))); });
-  const said = (ev.steps || []).some(([, b]) => b === reply);
+  (ev.steps || []).forEach(([a, b, sel], j) => {
+    if (dt < tr.steps[j]) return;
+    const p = (dt - tr.steps[j]) / 0.35;
+    if (!Array.isArray(b)) { out.push(trow(a, decode(b, p))); return; }
+    // the reassembly rules for this pattern, listed in turn; the one whose turn it is marked
+    const n = Math.min(b.length, 1 + Math.floor(p * 2.2)), done = n >= b.length;
+    out.push(`<div><b>${a} <em>rule ${sel + 1} of ${b.length}, next in turn</em></b>${b.slice(0, n).map((o, i) => `<span class="${done && i === sel ? 'pick' : 'alt'}">${done && i === sel ? '› ' : ''}${esc(o)}</span>`).join('')}</div>`);
+  });
+  const said = false;
   if (!said && reply && dt >= tr.replyAt) out.push(trow('Reply', decode(reply, (dt - tr.replyAt) / 0.5), 'reply'));
   return out.join('');
 }
@@ -3198,7 +3219,8 @@ function picToPage(px, py, r) {                          // picture px → page 
 function linkEliza(r, et, closing) {
   let html = '';
   const cur = !closing && ruleCards.length ? ruleCards[ruleCards.length - 1] : null;
-  if (cur && !cur.el.classList.contains('old') && elizaMarks.length) {
+  const yi = cur ? +cur.id.slice(1) : -1, rep = yi >= 0 ? ELIZA_T[yi + 1] : null;
+  if (cur && !cur.el.classList.contains('old') && elizaMarks.length && !(rep && et >= rep.t0)) {
     const wide = W / H >= 1.05;
     let nLink = 0;
     cur.el.querySelectorAll('.scan .tok.kw, .scan .tok.tag').forEach((tok) => {

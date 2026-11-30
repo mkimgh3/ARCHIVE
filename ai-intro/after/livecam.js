@@ -247,6 +247,15 @@ addEventListener('keydown', (e) => {
   if ((e.key === 'c' || e.key === 'C') && started) toggleHold();
 });
 
+// ?camstatus in the address: the camera's state in small type at the top, for testing where there's no H key
+if (/[?&]camstatus\b/.test(location.search)) {
+  const tag = document.createElement('div');
+  tag.style.cssText = 'position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top,0px));z-index:40;pointer-events:none;'
+    + 'font:11px/1.35 ui-monospace,Menlo,monospace;color:#f2e6d0;background:rgba(0,0,0,0.6);padding:6px 8px;border-radius:6px;white-space:pre';
+  const add = () => { document.body.appendChild(tag); setInterval(() => { tag.textContent = window.LIVECAM.status(); }, 500); };
+  if (document.body) add(); else addEventListener('DOMContentLoaded', add);
+}
+
 window.LIVECAM = {
   // opts: { camera: 'logitech' | ['name', 'pieces'] | true (any) | false (none), mirror, photo: today's photo }
   init(o = {}) {

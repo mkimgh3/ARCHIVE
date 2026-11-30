@@ -373,6 +373,71 @@ function writeLine(L, pass) {
   return n;
 }
 
+// ===== reasoning level, beside each board (copy s4 adds: not in story.js) =====
+const LEVEL_COPY = { caption: 'REASONING', levels: ['LOW', 'MEDIUM', 'HIGH'] };
+const LV_GAP = 0.35;    // world: the least gap between a label and its board's core
+const LV_OUT = 0.8;     // how far out into the fading endless field (× B.ext) the labels sit when the screen has room
+const LV_EDGE = 16;     // px: the screen gutter a label keeps
+// label metrics in px (sizes are screen-fixed so a zoomed-out stack stays legible: the caption never below ~2% of the
+// screen height). Reused object; widths come from the shared (font-aware) measure cache.
+const LVM = { H: -1, cs: 0, ls: 0, sw: 0, sh: 0, sg: 0, mw: 0, pad: 0, bw: 0 };
+function lvMetrics(R) {
+  const M = LVM, cs = Math.max(14, R.H * 0.02), ls = cs * 1.12;
+  M.cs = cs; M.ls = ls; M.sw = ls * 0.42; M.sh = ls * 0.62; M.sg = ls * 0.2; M.mw = 3 * M.sw + 2 * M.sg; M.pad = cs * 0.4;
+  let ww = 0; for (const w of LEVEL_COPY.levels) ww = Math.max(ww, AF.measure(w, 'mono', 400) * ls);
+  M.bw = Math.max(AF.measure(LEVEL_COPY.caption, 'mono', 400) * cs, ww + ls * 0.35 + M.mw);   // one column width for all three
+  return M;
+}
+// where the labels' (right-aligned) column sits: out past the bright part of the field when there is room, never
+// past the screen's left gutter (so it rides in from the edge while the camera is still close), never over the core
+// unless the screen is too narrow even for that (levelView leaves a gutter so it isn't at a hold)
+function lvRight(R, B, M) {
+  const ppu = R.ppu, lo = R.view.x0 + (LV_EDGE + M.bw + M.pad) / ppu;
+  return Math.max(lo, B.left - LV_GAP - LV_OUT * B.ext);
+}
+// a label: "REASONING" over the level word and a 3-segment meter (one segment per level), on a dark backing at the
+// board's top-left. lit: the level being worked (bright, a little glow); 0 = an earlier level (dim)
+function levelBlock(R, B, i, a, lit, M) {
+  const ppu = R.ppu, xr = lvRight(R, B, M), sx = R.X(xr), sy = R.Y(B.top);
+  const { cs, ls, sw, sh, sg, mw, pad, bw } = M;
+  const y1 = sy + cs * 0.85, y2 = y1 + ls * 1.3, c = R.ctx;
+  c.save(); c.globalAlpha = 0.8 * a; c.fillStyle = '#000'; c.fillRect(sx - bw - pad, sy - pad * 0.6, bw + 2 * pad, y2 + ls * 0.3 + pad - (sy - pad * 0.6)); c.restore();
+  R.screenText(LEVEL_COPY.caption, sx, y1, { font: 'mono', size: cs, align: 'right', color: AF.COL.mute, alpha: a * (0.7 + 0.3 * lit) });
+  const col = AF.mixHex(AF.COL.mute, AF.COL.text, lit), k = a * (0.6 + 0.4 * lit);
+  c.save();
+  for (let j = 0; j < 3; j++) {   // the meter
+    const x0 = sx - mw + j * (sw + sg), y0 = y2 - sh + ls * 0.02;
+    if (j <= i) { c.globalAlpha = k; c.fillStyle = col; c.fillRect(Math.round(x0), Math.round(y0), Math.round(sw), Math.round(sh)); }
+    else { c.globalAlpha = a * 0.6; c.strokeStyle = AF.COL.mute; c.lineWidth = 1; c.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(sw) - 1, Math.round(sh) - 1); }
+  }
+  c.restore();
+  R.screenText(LEVEL_COPY.levels[i], sx - mw - ls * 0.35, y2, { font: 'mono', size: ls, align: 'right', color: col, alpha: k, glow: 0.8 * lit });
+}
+// the labels ride on the sentence line's drawing (drawn after the boards, under the tokens), so a scene that takes over
+// s4's end (s5) draws them without knowing about them, and they fade with the lower boards. lv.own: s4 itself, where
+// LOW shows before board 2 has appeared
+function attachLevels(L, boards, st) {
+  if (L._lv) return Object.assign(L._lv, { boards }, st);
+  const lv = (L._lv = Object.assign({ boards, a: [0, 0, 0], lit: [0, 0, 0], own: false }, st));
+  const prev = L.draw;
+  L.draw = function (R) {
+    const v = this._lv, B2 = v.boards[1], B3 = v.boards[2], f2 = B2.visible ? B2.alpha : 0, f3 = B3.visible ? B3.alpha : 0;
+    if (Math.max(v.a[0], v.a[1] * f2, v.a[2] * f3) > 0.003) {
+      const M = lvMetrics(R);
+      for (let i = 0; i < 3; i++) { const a = v.a[i] * (i === 0 ? (v.own ? 1 : f2) : i === 1 ? f2 : f3); if (a > 0.003) levelBlock(R, v.boards[i], i, a, v.lit[i], M); }
+    }
+    return prev.call(this, R);
+  };
+  return lv;
+}
+// a stack view with room for the labels: fitView, plus on a screen too narrow for the column a gutter on the left
+function levelView(S, L, B, yb) {
+  const v = H.fitView(S, L, yb), R = S.R, asp = R.W / R.H, span = Math.max(v.h, v.w / asp), vw = span * asp, ppu = R.H / span;
+  const M = lvMetrics(R), need = B.left - LV_GAP - (LV_EDGE + M.bw + M.pad) / ppu;
+  if (need < v.x - vw / 2) v.x = need + vw / 2;
+  return v;
+}
+
 AF.ends.s4 = (S) => {
   const B1 = H.mainBoard(S, { field: FIELDS[0] }), B2 = lower(S, B1, FIELDS[1]), B3 = lower(S, B2, FIELDS[2]);
   [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
@@ -380,7 +445,8 @@ AF.ends.s4 = (S) => {
   writeLine(L, 2);
   const toks = ST.PROMPT.map((p, i) => H.restIn(S, B3, p.id, B3.slotOf(ST.PASSES[2][i])));
   toks.forEach((t, i) => { t.wn = i; t.settled = true; });
-  S.cam.set(H.fitView(S, L, B3.bottom));
+  attachLevels(L, [B1, B2, B3], { a: [1, 1, 1], lit: [0, 0, 1] });   // HIGH lit, LOW and MEDIUM dim
+  S.cam.set(levelView(S, L, B1, B3.bottom));
   return { B: B1, B1, B2, B3, L, toks, boards: [B1, B2, B3] };
 };
 
@@ -395,6 +461,9 @@ AF.scene({
     S.B1 = B1; [B1, B2, B3].forEach((B) => H.softSlots(H.stiff(B)));
     for (const B of [B2, B3]) { B.alpha = 0; B.labelAlpha = 0; }
     const n0 = (S.n0 = L.count - ST.ANSWER.length);   // the answer is the end of s3's line; checks replace it in place
+    const lv = (S.lv = attachLevels(L, [B1, B2, B3], { a: [0, 0, 0], lit: [1, 0, 0], own: true }));
+    // a level lights as its pass starts (the one before dims)
+    const light = (i) => { const l0 = lv.lit.slice(); S.anim(0.6, (k) => { lv.lit[i] = lerp(l0[i], 1, k); if (i > 0) lv.lit[i - 1] = lerp(l0[i - 1], 0, k); }, ease.sine); };
     S.marks = []; S.flyers = [];
     // s3 leaves its tokens in the same rest pose this scene uses; any that aren't (another s3) roll there now
     toks.forEach((t) => { if (!H.atRest(t, B1, t.landed.k)) S.at(0.1, () => H.settleTo(S, t, B1, t.landed.k, 0.8)); });
@@ -403,7 +472,7 @@ AF.scene({
     const toDraft = () => ST.ANSWER.forEach((_, j) => S.later(j * 0.085, () => { const w = L.words[n0 + j]; if (w) { w.style = 'draft'; w.alpha = 0.25; w.hl = 0; } }));
     // pull back to show the next board (it fades in as it comes into view)
     const reveal = (B, dur) => {
-      S.cam.to(H.fitView(S, L, B.bottom), dur, ease.io);
+      S.cam.to(levelView(S, L, B1, B.bottom), dur, ease.io);
       S.later(dur * 0.22, () => S.anim(dur * 0.5, (k) => { B.alpha = k; }, ease.sine));
       S.later(dur * 0.45, () => S.anim(dur * 0.4, (k) => { B.labelAlpha = k; }, ease.sine));
     };
@@ -432,7 +501,11 @@ AF.scene({
     B2.onLand = onLand(B2); B3.onLand = onLand(B3);
 
     S.at(T.draft1, toDraft);
-    S.at(T.zoom1, () => { reveal(B2, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); });
+    // LOW appears as the pull-back begins; MEDIUM and HIGH come in with their boards, and light as their passes start
+    S.at(T.zoom1, () => { reveal(B2, T.zoom1Dur); S.jobs1 = plan(B1, B2, 1); S.anim(0.7, (k) => { lv.a[0] = k; }, ease.sine); lv.a[1] = 1; });
+    S.at(T.drop1, () => light(1));
+    S.at(T.zoom2, () => { lv.a[2] = 1; });
+    S.at(T.drop2, () => light(2));
     ST.PROMPT.forEach((_, i) => S.at(T.drop1 + i * STEP, () => drop(S.jobs1[i])));
     S.at(T.draft2, toDraft);
     S.at(T.zoom2, () => { reveal(B3, T.zoom2Dur); S.jobs2 = plan(B2, B3, 2); });

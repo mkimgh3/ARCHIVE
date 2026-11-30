@@ -1797,9 +1797,12 @@ const NN_W = [];
 {
   const r = rng(1986);
   for (let l = 0; l < 3; l++) for (let i = 0; i < NN_LAYERS[l]; i++) for (let j = 0; j < NN_LAYERS[l + 1]; j++) NN_W.push({ l, i, j, w0: r() * 2 - 1, tgt: (r() * 2 - 1) * (0.25 + 0.75 * r()), ph: r() * 6.28, k: NN_W.length });
-  // the network starts with no connections: each of the slow frames adds its share (b: which frame adds it)
-  for (const w of NN_W) w.b = Math.floor(hash01(w.k * 31 + 7) * NN_T.EX.length);
 }
+// the network starts with no connections: each slow frame draws one path, a line at a time, node to node, out to the
+// answer it gives (b: the frame that draws a connection; Infinity, one that only comes with the flood)
+const NN_PATH = NN_T.EX.map((e, f) => NN_LAYERS.map((n, l) => Math.floor(hash01(f * 97 + l * 13 + 5) * n)));
+for (const w of NN_W) w.b = Infinity;
+NN_PATH.forEach((pa, f) => { for (let l = 0; l < 3; l++) { const w = NN_W.find((w) => w.l === l && w.i === pa[l] && w.j === pa[l + 1]); if (w.b > f) w.b = f; } });
 // a dial on every node, turned a little after every wrong answer, settling as it learns
 const NN_DIALS = NN_LAYERS.map((n, l) => Array.from({ length: n }, (_, i) => { const k = NN_LAYERS.slice(0, l).reduce((a, b) => a + b, 0) + i, r = rng(5000 + k); return { a0: (r() * 2 - 1) * 2.4, tgt: (r() * 2 - 1) * 2.4, ph: r() * 6.28, k }; }));
 const NN_NODES = NN_LAYERS.reduce((a, b) => a + b, 0);
@@ -1939,11 +1942,14 @@ function drawNN(nt) {
   // the network: connections warm or cool by their weight's sign, thicker the stronger
   const fwd = slow ? seg(s, 0.5, 1.3) : test ? seg(ts, 0.3, 0.9) : -1;
   c.lineCap = 'round';
-  const allIn = uf > 0 || test;                            // from the flood on, every connection is there
+  // from the flood on every connection is there, the rest fading in as it starts; before it, only the slow frames' paths
+  const allIn = uf > 0 || test, flood = test ? 1 : smooth(seg(uf, 0, 0.1));
+  const grow = (j) => (slow ? clamp(fwd * 4 - j) : 1);  // the current path, drawn a line at a time: line j of 4
   for (const w of NN_W) {
-    // a connection appears as its frame's signal passes through it, bright for a moment, then like the rest
     const mid = (w.l + 0.5) / 3;
-    const vis = allIn || ex > w.b ? 1 : ex === w.b ? clamp((fwd - mid) * 6 + 0.5) : 0;
+    const own = ex >= w.b || (allIn && w.b < Infinity);   // on a slow frame's path, drawn already or being drawn
+    const len = ex === w.b && !allIn ? grow(w.l) : 1;
+    const vis = own ? (len > 0 ? 1 : 0) : allIn ? flood : 0;
     if (vis <= 0) continue;
     const fresh = !allIn && ex === w.b ? 1 - smooth(seg(s, 1.3, 2.4)) : 0;
     let v = lerp(w.w0, w.tgt, p) + nudge(w.k + 500) * 0.8;
@@ -1953,18 +1959,26 @@ function drawNN(nt) {
     c.globalAlpha = vis;
     c.strokeStyle = nudging ? `rgba(255,179,107,${(0.4 + 0.4 * Math.abs(v)).toFixed(3)})` : `rgba(${v >= 0 ? '255,179,107' : '127,216,255'},${Math.min(1, 0.22 + 0.45 * Math.abs(v) + 0.5 * gf).toFixed(3)})`;
     c.lineWidth = 0.8 + 1.8 * Math.min(1.2, Math.abs(v));
-    c.beginPath(); c.moveTo(x1 + NN_R, y1); c.lineTo(x2 - NN_R, y2); c.stroke();
+    c.beginPath(); c.moveTo(x1 + NN_R, y1); c.lineTo(lerp(x1 + NN_R, x2 - NN_R, len), lerp(y1, y2, len)); c.stroke();
   }
   c.globalAlpha = 1;
   // its two answers: cat, not a cat
   const OUT = [[OUTX, NN_Y0 - 34, 'cat', true], [OUTX, NN_Y0 + 34, 'not a cat', false]];
   OUT.forEach(([x, y, , isCat]) => {
     const on = said === isCat ? shown : 0;
-    c.globalAlpha = allIn || ex > 0 ? 1 : ex === 0 ? clamp((fwd - 1) * 6 + 1) : 0;
     for (let i = 0; i < NN_LAYERS[3]; i++) {
+      // a slow frame's path ends here if its last node is i and this is the answer it gave
+      let len = 0;
+      NN_PATH.forEach((pa, f) => {
+        if (pa[3] !== i || f > ex && !allIn || (NN_T.EX[f].right ? NN_T.EX[f].cat : !NN_T.EX[f].cat) !== isCat) return;
+        len = Math.max(len, f === ex && !allIn ? grow(3) : 1);
+      });
+      c.globalAlpha = len > 0 ? 1 : allIn ? flood : 0;
+      if (c.globalAlpha <= 0) continue;
+      if (!len) len = 1;
       const [x1, y1] = nnNode(3, i);
-      c.strokeStyle = `rgba(232,238,246,${(0.12 + 0.5 * on).toFixed(3)})`; c.lineWidth = 0.8 + 1.4 * on;
-      c.beginPath(); c.moveTo(x1 + NN_R, y1); c.lineTo(x - 12, y); c.stroke();
+      c.strokeStyle = `rgba(232,238,246,${(0.2 + 0.5 * on).toFixed(3)})`; c.lineWidth = 0.9 + 1.4 * on;
+      c.beginPath(); c.moveTo(x1 + NN_R, y1); c.lineTo(lerp(x1 + NN_R, x - 12, len), lerp(y1, y, len)); c.stroke();
     }
     c.globalAlpha = 1;
   });

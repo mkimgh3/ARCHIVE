@@ -738,6 +738,7 @@ const WALL_DIR = 'media/news/wall/';
 const loadImage = (src) => new Promise((res) => {
   if (!src) return res(null);
   const img = new Image();
+  if (/^https?:$/.test(location.protocol)) img.crossOrigin = 'anonymous';   // usable in WebGL if served from another site
   img.onload = () => res(img.naturalWidth ? img : null);
   img.onerror = () => res(null);
   img.src = src;
@@ -3307,15 +3308,18 @@ function render(dt, now) {
     if (updateGpt(gt)) upload(T.gpt, gptCv, true, true);
     if (updateNN(nt)) upload(T.nn, nnCv, true, true);
     // today's screen: the camera's newest frame while the screen can be seen (or the saved frame, if it fails)
+    // (a camera problem must never stop the presentation: whatever goes wrong here, the frame is drawn)
     if (window.LIVECAM) {
-      const hv = lerpRect({ x: 0, y: 0, w: VW, h: VHp }, cellRect(cam, heroXY), fit);
-      const seen = hv.w > 4 && hv.x < VW && hv.x + hv.w > 0 && hv.y < VHp && hv.y + hv.h > 0;
-      const pic = window.LIVECAM.pull(seen, fit);
-      if (pic) {
-        upload(T.hero, pic.canvas, true, !pic.resized);
-        heroAspect = pic.aspect;
-        if (pic.avg) { heroData.set(pic.avg, 10); gl.bindBuffer(gl.ARRAY_BUFFER, V.hero.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, heroData); }
-      }
+      try {
+        const hv = lerpRect({ x: 0, y: 0, w: VW, h: VHp }, cellRect(cam, heroXY), fit);
+        const seen = hv.w > 4 && hv.x < VW && hv.x + hv.w > 0 && hv.y < VHp && hv.y + hv.h > 0;
+        const pic = window.LIVECAM.pull(seen, fit);
+        if (pic) {
+          try { upload(T.hero, pic.canvas, true, !pic.resized); } catch (err) { window.LIVECAM.fault(err); }
+          heroAspect = pic.aspect;
+          if (pic.avg) { heroData.set(pic.avg, 10); gl.bindBuffer(gl.ARRAY_BUFFER, V.hero.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, heroData); }
+        }
+      } catch (err) { console.warn('today\'s screen:', err); }
     }
 
     // motion blur: several exposures between the last frame's camera and this one's

@@ -40,8 +40,17 @@ let hold = false;
 let video = null, stream = null, track = null;
 let rvfcSeen = false, newFrame = false, lastFrameAt = 0, firstLiveAt = 0, lastFit = 0;
 
-const out = document.createElement('canvas');            // today's picture, as handed to index.html
-const octx = out.getContext('2d');
+let out = document.createElement('canvas');              // today's picture, as handed to index.html
+let octx = out.getContext('2d');
+// a picture the browser won't let the page use (from another site without permission) spoils the canvas it is
+// drawn into for good: start a clean one
+function freshOut() { out = document.createElement('canvas'); octx = out.getContext('2d'); resized = true; }
+// pictures from the page's own site, or from one that allows it, can be used; others can only be shown
+const usable = (img) => {
+  try { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1); x.getImageData(0, 0, 1, 1); return true; }
+  catch (e) { return false; }
+};
+const CORS = /^https?:$/.test(location.protocol);   // ask other sites for permission (not for a page opened as a file)
 const saved = document.createElement('canvas');          // the saved frame
 let savedOk = false, savedNow = false, savedWhen = '';   // savedNow: saved during this visit
 let photo = null;
@@ -115,8 +124,10 @@ function loadSaved() {
 function loadPhoto(src) {
   if (!src) return;
   const img = new Image();
+  if (CORS) img.crossOrigin = 'anonymous';
   img.onload = () => {
     if (!img.naturalWidth) return;
+    if (!usable(img)) { console.warn(`livecam: ${src} can't be used here (another site's picture)`); return; }
     photo = img;
     if (mode === 'none') showFallback();
   };
@@ -316,8 +327,19 @@ window.LIVECAM = {
     pending = false;
     const r = { canvas: out, aspect: out.width / out.height, resized, avg: null };
     resized = false;
-    if (t >= avgDue) { r.avg = avgOf(out); avgDue = t + 400; }
+    if (t >= avgDue) { avgDue = t + 400; try { r.avg = avgOf(out); } catch (e) { /* its glow stays as it was */ } }
     return r;
+  },
+  // index.html couldn't use today's picture (the browser refused it): drop what it showed and carry on without it
+  fault(err) {
+    const was = mode;
+    freshOut();
+    if (was === 'photo') photo = null;
+    else if (was === 'saved') savedOk = false;
+    else if (was === 'live' && stream) { lost({ name: err && err.name || 'Error', message: `the browser refused the camera's picture (${err && err.message})` }); return; }
+    mode = 'none';
+    showFallback();
+    console.warn('livecam: today\'s picture was refused, falling back:', err && err.message);
   },
   status() {
     const cam = camState === 'live' ? `live: ${camLabel} ${camSize}` : camState === 'off' ? 'off (starts when today’s screen shows)'

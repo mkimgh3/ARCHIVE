@@ -1,7 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Specimen } from '../types';
 import { X, ChevronLeft, ChevronRight, ZoomIn, Flame } from 'lucide-react';
+
+// three.js + the strand engine only load once someone opens a living view
+const LivingAsciiView = lazy(() => import('./LivingAsciiView'));
+
+type ViewMode = 'photo' | 'flow' | 'ascii';
+const VIEW_MODES: { id: ViewMode; label: string }[] = [
+  { id: 'photo', label: 'PHOTO' },
+  { id: 'flow', label: 'FLOW' },
+  { id: 'ascii', label: 'ASCII' },
+];
 
 interface SpecimenModalProps {
   specimen: Specimen | null;
@@ -17,6 +27,8 @@ export const SpecimenModal: React.FC<SpecimenModalProps> = ({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'firing' | 'material' | 'exhibitions'>('overview');
   const [isZoomed, setIsZoomed] = useState(false);
+  // kept across specimens, so the archive can be browsed in one view
+  const [viewMode, setViewMode] = useState<ViewMode>('photo');
 
   useEffect(() => {
     setActiveImageIndex(0);
@@ -30,6 +42,9 @@ export const SpecimenModal: React.FC<SpecimenModalProps> = ({
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft') prevImage();
       if (e.key === 'ArrowRight') nextImage();
+      if (e.key === 'v' || e.key === 'V') {
+        setViewMode((m) => VIEW_MODES[(VIEW_MODES.findIndex((v) => v.id === m) + 1) % VIEW_MODES.length].id);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -77,10 +92,10 @@ export const SpecimenModal: React.FC<SpecimenModalProps> = ({
         </div>
 
         {/* Main Workspace: Left Horizontal Image Carousel, Right Details Panel */}
-        <div className="flex-1 w-full overflow-hidden flex flex-col lg:flex-row">
+        <div className="flex-1 min-h-0 w-full overflow-y-auto lg:overflow-hidden no-scrollbar flex flex-col lg:flex-row">
           
           {/* Left Column: Horizontal Image Carousel with Multi-angle Selector & Zoom */}
-          <div className="flex-1 bg-zinc-100/60 p-6 md:p-10 flex flex-col items-center justify-between relative overflow-hidden">
+          <div className="h-[72dvh] shrink-0 lg:h-auto lg:shrink lg:flex-1 lg:min-h-0 bg-zinc-100/60 p-4 pt-14 md:p-10 md:pt-16 flex flex-col items-center justify-between relative overflow-hidden">
             
             {/* Carousel Navigation Buttons */}
             {images.length > 1 && (
@@ -103,37 +118,80 @@ export const SpecimenModal: React.FC<SpecimenModalProps> = ({
               </>
             )}
 
-            {/* Main Specimen Image Container */}
+            {/* View Mode Toggle: photograph, or the living strand / ASCII renderings */}
             <div
-              className={`relative flex-1 w-full flex items-center justify-center overflow-hidden cursor-[zoom-in] ${
-                isZoomed ? 'cursor-[zoom-out]' : ''
-              }`}
-              onClick={() => setIsZoomed(!isZoomed)}
+              role="radiogroup"
+              aria-label="Specimen view"
+              className="absolute top-4 left-4 md:top-6 md:left-6 z-20 flex items-center bg-white/80 backdrop-blur-md border border-zinc-200 rounded-full p-0.5 text-[9px] tracking-[0.2em] font-bold uppercase shadow-sm"
             >
-              <motion.img
-                key={`specimen-img-${activeImageIndex}`}
-                initial={{ opacity: 0.8, scale: 0.98 }}
-                animate={{ opacity: 1, scale: isZoomed ? 1.4 : 1 }}
-                transition={{ duration: 0.3 }}
-                src={images[activeImageIndex]}
-                alt={`${specimen.title} View ${activeImageIndex + 1}`}
-                referrerPolicy="no-referrer"
-                className="max-h-[50vh] lg:max-h-[65vh] w-auto max-w-full object-contain grayscale contrast-105 shadow-2xl rounded-sm transition-transform duration-300"
-              />
-
-              <div className="absolute top-4 right-4 bg-zinc-900/80 text-white text-[9px] tracking-[0.2em] uppercase font-bold px-3 py-1 rounded-full backdrop-blur-md flex items-center gap-1.5 pointer-events-none">
-                <ZoomIn className="w-3 h-3" />
-                <span>{isZoomed ? 'RESET ZOOM' : 'CLICK TO ZOOM'}</span>
-              </div>
+              {VIEW_MODES.map((v) => (
+                <button
+                  key={v.id}
+                  role="radio"
+                  aria-checked={viewMode === v.id}
+                  onClick={() => {
+                    setViewMode(v.id);
+                    setIsZoomed(false);
+                  }}
+                  className={`px-3 py-1 rounded-full transition-colors cursor-pointer ${
+                    viewMode === v.id ? 'bg-zinc-900 text-white' : 'text-zinc-500 hover:text-zinc-900'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
             </div>
 
+            {/* Main Specimen Image Container */}
+            {viewMode === 'photo' ? (
+              <div
+                className={`relative flex-1 w-full flex items-center justify-center overflow-hidden cursor-[zoom-in] ${
+                  isZoomed ? 'cursor-[zoom-out]' : ''
+                }`}
+                onClick={() => setIsZoomed(!isZoomed)}
+              >
+                <motion.img
+                  key={`specimen-img-${activeImageIndex}`}
+                  initial={{ opacity: 0.8, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: isZoomed ? 1.4 : 1 }}
+                  transition={{ duration: 0.3 }}
+                  src={images[activeImageIndex]}
+                  alt={`${specimen.title} View ${activeImageIndex + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="max-h-[50vh] lg:max-h-[65vh] w-auto max-w-full object-contain grayscale contrast-105 shadow-2xl rounded-sm transition-transform duration-300"
+                />
+
+                <div className="absolute top-4 right-4 bg-zinc-900/80 text-white text-[9px] tracking-[0.2em] uppercase font-bold px-3 py-1 rounded-full backdrop-blur-md flex items-center gap-1.5 pointer-events-none">
+                  <ZoomIn className="w-3 h-3" />
+                  <span>{isZoomed ? 'RESET ZOOM' : 'CLICK TO ZOOM'}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="relative flex-1 w-full min-h-[200px] overflow-hidden">
+                <Suspense
+                  fallback={
+                    <div className="absolute inset-0 flex items-center justify-center text-[10px] tracking-[0.25em] text-zinc-400 uppercase font-bold animate-pulse">
+                      LOADING ENGINE…
+                    </div>
+                  }
+                >
+                  <LivingAsciiView
+                    key={images[activeImageIndex]}
+                    src={images[activeImageIndex]}
+                    alt={`${specimen.title} View ${activeImageIndex + 1}`}
+                    mode={viewMode}
+                  />
+                </Suspense>
+              </div>
+            )}
+
             {/* Bottom Multi-Angle Thumbnail Strip / Horizontal Strip */}
-            <div className="mt-4 flex items-center gap-3 overflow-x-auto no-scrollbar py-2">
+            <div className="mt-4 shrink-0 max-w-full flex items-center gap-3 overflow-x-auto no-scrollbar py-2">
               {images.map((img, idx) => (
                 <button
                   key={`thumb-${idx}`}
                   onClick={() => setActiveImageIndex(idx)}
-                  className={`w-14 h-14 rounded-sm overflow-hidden border-2 transition-all cursor-pointer ${
+                  className={`w-14 h-14 shrink-0 rounded-sm overflow-hidden border-2 transition-all cursor-pointer ${
                     activeImageIndex === idx ? 'border-zinc-900 scale-105 shadow-md' : 'border-transparent opacity-50 hover:opacity-100'
                   }`}
                 >
@@ -154,7 +212,7 @@ export const SpecimenModal: React.FC<SpecimenModalProps> = ({
           </div>
 
           {/* Right Column: Specimen Metadata & Curatorial Specs */}
-          <div className="w-full lg:w-[480px] xl:w-[540px] bg-white border-l border-zinc-200 p-6 md:p-10 flex flex-col justify-between overflow-y-auto no-scrollbar">
+          <div className="w-full lg:w-[480px] xl:w-[540px] shrink-0 lg:shrink bg-white border-t lg:border-t-0 lg:border-l border-zinc-200 p-6 md:p-10 flex flex-col justify-between overflow-y-auto no-scrollbar">
             
             <div className="space-y-6">
               

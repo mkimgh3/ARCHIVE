@@ -12,8 +12,9 @@ const MAP_WIDTH = 640;
 export function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    // remote angles (e.g. Unsplash) must be CORS-clean for WebGL to read them
-    img.crossOrigin = 'anonymous';
+    // remote angles (e.g. Unsplash) must be CORS-clean for WebGL to read
+    // them; same-origin files need no CORS request, which some hosts refuse
+    if (new URL(url, location.href).origin !== location.origin) img.crossOrigin = 'anonymous';
     img.referrerPolicy = 'no-referrer';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`could not load image: ${url}`));

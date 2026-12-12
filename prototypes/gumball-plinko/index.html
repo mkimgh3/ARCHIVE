@@ -1,12 +1,12 @@
 <title>Gumball plinko</title>
-<meta name="claude:search" content="A minimal, head-on 3D plinko that fills the screen: gumballs fall through rows of clear acrylic boards on stiff hinges. Each board is pastel green when level and turns red or blue as it tips right or left, casting that coloured light onto the white wall behind. A small controls panel tunes physics, lights and colours.">
+<meta name="claude:search" content="A minimal, head-on 3D plinko that fills the screen: gumballs fall through rows of tinted glass flaps on stiff hinges. Each flap is sea-glass green when level and shifts through amber to ruby or through teal to cobalt as it tips, casting glass-like coloured light with caustic edges onto the white wall behind. A small controls panel tunes physics, lights and colours.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 /* VOICE occasion: quiet and minimal, the motion and cast light are the show
-   IDEA acrylic edges hung on a white gallery wall, seen dead-on, running past the frame
+   IDEA tinted glass flaps hung on a white gallery wall, seen dead-on, running past the frame
    PICTURE full-screen orthographic view: board edges, gumballs, coloured shadows
-   COLOUR warm white wall; boards pastel green at rest, red / blue when tipped; candy gumballs
+   COLOUR warm white wall; glass sea-green at rest, ruby / cobalt when tipped; candy gumballs
    TYPE none on screen
    LAYOUT one screen; canvas fills edge to edge; controls collapsed top-right (H hides) */
 html,body{height:100%;margin:0;background:#efebe5;overflow:hidden}
@@ -39,9 +39,9 @@ import GUI from 'lil-gui';
 const P = {
   speed: 1, dropRate: 4, dropper: 'sweep', maxBalls: 140,
   gravity: 26, stiffness: 45, damping: 0.9, bounce: 0.25, friction: 0.45,
-  key: 3.0, fill: 2.0, ambient: 0.65, keyX: -14, fillX: 16, exposure: 1.0,
-  level: '#a8e6b8', tipLeft: '#3b6bff', tipRight: '#ff3b3b', colourAngle: 0.2,
-  tint: 0.92, caustics: 0.9, glow: 0.05, paused: false,
+  key: 2.4, fill: 1.4, ambient: 0.55, keyX: -14, fillX: 16, exposure: 1.0,
+  level: '#a9dcc0', tipLeft: '#2a55e0', tipRight: '#e0263c', colourAngle: 0.2,
+  tint: 0.95, density: 1.6, caustics: 1, dispersion: 1, paused: false,
 };
 
 // geometry (world units; wall at z = 0, boards stand 5 cm off it)
@@ -217,14 +217,13 @@ const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 const M = {
   wall: new THREE.MeshStandardMaterial({ color: '#efebe5', roughness: 0.93, envMap: env, envMapIntensity: 0.22 }),
   gum: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.1, envMap: env, envMapIntensity: 0.9 }),
-  acrylic: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: 0.35, roughness: 0.05, ior: 1.49, specularIntensity: 1, envMap: env, envMapIntensity: 1.1 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, thickness: PD, roughness: 0, ior: 1.52,
+    dispersion: 0.6, attenuationDistance: 1.4, specularIntensity: 1, envMap: env, envMapIntensity: 1.4 }),
 };
-// acrylic self-glow, tinted per instance (edge-lit plastic look)
-const glowU = { value: P.glow };
-M.acrylic.onBeforeCompile = sh => {
-  sh.uniforms.uGlow = glowU;
-  sh.fragmentShader = 'uniform float uGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-    '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance += vColor.rgb * uGlow;\n#endif');
+// looking at a flap head-on you look along its depth, so the glass's own tint (per instance) absorbs over that path
+M.glass.onBeforeCompile = sh => {
+  sh.fragmentShader = sh.fragmentShader.replace('material.attenuationColor = attenuationColor;',
+    '#ifdef USE_COLOR\n material.attenuationColor = vColor.rgb;\n#else\n material.attenuationColor = attenuationColor;\n#endif');
 };
 
 // the wall: one plane, larger than any frame
@@ -232,8 +231,8 @@ const wall = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), M.wall);
 wall.receiveShadow = true; scene.add(wall);
 
 // boards (instanced; count follows the grid)
-const padGeo = new RoundedBoxGeometry(2 * PA, 2 * PB, PD, 2, 0.025);
-const padMesh = new THREE.InstancedMesh(padGeo, M.acrylic, MAXP);
+const padGeo = new RoundedBoxGeometry(2 * PA, 2 * PB, PD, 3, 0.035);   // softened glass edges catch highlights
+const padMesh = new THREE.InstancedMesh(padGeo, M.glass, MAXP);
 padMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 padMesh.receiveShadow = true; padMesh.frustumCulled = false; scene.add(padMesh);
 padMesh.setColorAt(0, new THREE.Color(P.level));
@@ -246,47 +245,98 @@ ballMesh.castShadow = true; ballMesh.receiveShadow = true; ballMesh.frustumCulle
 const gumCols = GUMBALLS.map(c => new THREE.Color(c));
 ballMesh.setColorAt(0, gumCols[0]);
 
-// board colour follows tilt: level -> P.level, tipping right -> P.tipRight, tipping left -> P.tipLeft
+// flap colour follows tilt: level -> P.level, tipping right -> P.tipRight, tipping left -> P.tipLeft.
+// Blended in OKLCH (perceptual lightness / chroma / hue) so the path runs through clean intermediate
+// hues (amber, teal) instead of the muddy browns and greys a straight RGB mix gives.
+function toOklch(c) {
+  const l = Math.cbrt(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b);
+  const m = Math.cbrt(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b);
+  const s = Math.cbrt(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b);
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return { L, C: Math.hypot(a, b), h: Math.atan2(b, a) };
+}
+function fromOklch(L, C, h, out) {
+  const a = C * Math.cos(h), b = C * Math.sin(h);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  const cl = v => Math.min(1, Math.max(0, v));
+  return out.setRGB(cl(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+                    cl(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                    cl(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s));   // linear sRGB
+}
 const tiltCol = { level: null, left: null, right: null };
 function syncColours() {
-  const s = hex => new THREE.Color(hex).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
-  tiltCol.level = s(P.level); tiltCol.left = s(P.tipLeft); tiltCol.right = s(P.tipRight);
+  const k = hex => toOklch(new THREE.Color(hex));   // THREE.Color holds linear sRGB
+  tiltCol.level = k(P.level); tiltCol.left = k(P.tipLeft); tiltCol.right = k(P.tipRight);
 }
 syncColours();
+function tiltColour(t, out) {        // t in [-1, 1]; + = left end down, - = right end down
+  const e = Math.abs(t), s = e * e * (3 - 2 * e), A = tiltCol.level, B = t < 0 ? tiltCol.right : tiltCol.left;
+  let dh = B.h - A.h; dh -= Math.round(dh / (2 * Math.PI)) * 2 * Math.PI;   // shortest way round the hue circle
+  return fromOklch(A.L + (B.L - A.L) * s, A.C + (B.C - A.C) * s, A.h + dh * s, out);
+}
 
-/* ---- Coloured light through plastic ------------------------------
-   Each spotlight gets a "transmittance cookie": the boards are drawn
-   from the light's point of view with multiply blending onto grey.
-   That texture is fed to SpotLight.map, so the wall and gumballs
-   receive light already filtered by the acrylic. Gumballs are opaque
-   and use ordinary shadow maps.                                    */
+/* ---- Coloured light through glass --------------------------------
+   Each spotlight gets a "transmittance cookie": the flaps are drawn from
+   the light's point of view, multiplied onto grey, and the texture is fed
+   to SpotLight.map, so the wall and gumballs receive light already filtered
+   by the glass. Per pixel of the cookie the shader models:
+   - Beer-Lambert absorption over the real path length of that ray through
+     the slab (deeper colour where light crosses more glass, paler at edges)
+   - Fresnel loss at the entry face (Schlick, glass F0 = 0.04)
+   - the rounded edges throwing light away (dark outline) and focusing it
+     just inside (a bright caustic line), split slightly by dispersion into
+     red / green / blue fringes
+   Gumballs are opaque and use ordinary shadow maps.                    */
 const cookieMat = new THREE.ShaderMaterial({
-  uniforms: { uTint: { value: P.tint }, uCaustic: { value: P.caustics }, uHalf: { value: new THREE.Vector3(PA, PB, PD / 2) } },
+  uniforms: {
+    uTint: { value: P.tint }, uCaustic: { value: P.caustics }, uDisp: { value: P.dispersion },
+    uRefL: { value: 0.15 / P.density }, uHalf: { value: new THREE.Vector3(PA, PB, PD / 2) }, uLightPos: { value: new THREE.Vector3() },
+  },
   vertexShader: `
-    varying vec3 vCol; varying vec3 vLocal;
+    uniform vec3 uLightPos;
+    varying vec3 vCol; varying vec3 vLocal; varying vec3 vDir;
     void main() {
       vLocal = position;
-      vec4 p = vec4(position, 1.0);
+      mat4 im = mat4(1.0);
       #ifdef USE_INSTANCING
-        p = instanceMatrix * p;
+        im = instanceMatrix;
       #endif
+      vec4 wp = im * vec4(position, 1.0);
+      vDir = transpose(mat3(im)) * normalize(wp.xyz - uLightPos);   // light ray in the flap's own frame
       #ifdef USE_INSTANCING_COLOR
         vCol = instanceColor;
       #else
         vCol = vec3(1.0);
       #endif
-      gl_Position = projectionMatrix * modelViewMatrix * p;
+      gl_Position = projectionMatrix * modelViewMatrix * wp;
     }`,
   fragmentShader: `
-    uniform float uTint, uCaustic; uniform vec3 uHalf;
-    varying vec3 vCol; varying vec3 vLocal;
+    uniform float uTint, uCaustic, uDisp, uRefL; uniform vec3 uHalf;
+    varying vec3 vCol; varying vec3 vLocal; varying vec3 vDir;
     void main() {
-      vec3 d = max(uHalf - abs(vLocal), 0.0);
-      float lo = min(d.x, min(d.y, d.z)), hi = max(d.x, max(d.y, d.z));
-      float edge = d.x + d.y + d.z - lo - hi;          // distance to nearest edge of this face
-      float rim = 1.0 - smoothstep(0.0, 0.07, edge);   // refracted light bunches up at the edges
-      vec3 t = mix(vec3(1.0), vCol, uTint) * 0.92;      // ~8% lost to surface reflection
-      t *= 1.0 + uCaustic * rim;
+      vec3 d = normalize(vDir), p = vLocal;
+      // path length inside the slab: distance from this entry point to the first exit plane
+      vec3 sgn = step(0.0, d) * 2.0 - 1.0;
+      vec3 tEx = (uHalf - sgn * p) / max(abs(d), vec3(1e-4));
+      float L = max(min(tEx.x, min(tEx.y, tEx.z)), 0.0);
+      vec3 absorb = pow(max(vCol, vec3(0.003)), vec3(L / uRefL));
+      // Fresnel at the entry face (the axis this point sits on)
+      vec3 q = abs(p) / uHalf;
+      float cosi = q.x > q.y && q.x > q.z ? abs(d.x) : (q.y > q.z ? abs(d.y) : abs(d.z));
+      float F = 0.04 + 0.96 * pow(1.0 - cosi, 5.0);
+      vec3 t = mix(vec3(1.0), absorb, uTint) * (1.0 - F) * 0.96;
+      // distance to the nearest edge of this face
+      vec3 e3 = max(uHalf - abs(p), 0.0);
+      float lo = min(e3.x, min(e3.y, e3.z)), hi = max(e3.x, max(e3.y, e3.z));
+      float edge = e3.x + e3.y + e3.z - lo - hi;
+      t *= mix(0.42, 1.0, smoothstep(0.0, 0.085, edge));             // bevel refracts light away
+      vec3 centre = 0.11 + vec3(-0.022, 0.0, 0.022) * uDisp;         // red bends least, blue most
+      vec3 band = exp(-pow((edge - centre) / 0.032, vec3(2.0)));
+      t += uCaustic * 0.75 * band * mix(vec3(1.0), sqrt(absorb), 0.6); // focused light just inside the edge
       gl_FragColor = vec4(t, 1.0);
     }`,
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
@@ -305,7 +355,7 @@ function makeSpot(color) {
   s.castShadow = true; s.shadow.mapSize.set(2048, 2048);
   s.shadow.camera.near = 15; s.shadow.camera.far = 80;
   s.shadow.bias = -0.0004; s.shadow.normalBias = 0.02;
-  s.rt = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, depthBuffer: false }); // MSAA keeps the cast edges clean
+  s.rt = new THREE.WebGLRenderTarget(1280, 1280, { samples: 4, depthBuffer: false }); // MSAA keeps the cast edges clean
   s.map = s.rt.texture;
   scene.add(s, s.target);
   return s;
@@ -334,7 +384,8 @@ function placeLights() {
 function syncLights() {
   keyLight.intensity = P.key / COOKIE_SCALE; fillLight.intensity = P.fill / COOKIE_SCALE; hemi.intensity = P.ambient;
   renderer.toneMappingExposure = P.exposure;
-  cookieMat.uniforms.uTint.value = P.tint; cookieMat.uniforms.uCaustic.value = P.caustics; glowU.value = P.glow;
+  const u = cookieMat.uniforms;
+  u.uTint.value = P.tint; u.uCaustic.value = P.caustics; u.uDisp.value = P.dispersion; u.uRefL.value = 0.15 / P.density;
   placeLights();
 }
 
@@ -344,6 +395,7 @@ function renderCookies() {
   for (const s of [keyLight, fillLight]) {
     s.updateMatrixWorld(); s.target.updateMatrixWorld();
     s.shadow.updateMatrices(s);
+    cookieMat.uniforms.uLightPos.value.copy(s.position);
     renderer.setRenderTarget(s.rt);   // bind first so the clear colour stays linear
     renderer.setClearColor(cookieClear, 1);
     renderer.render(cookieScene, s.shadow.camera);
@@ -386,13 +438,11 @@ function syncInstances() {
     ballMesh.setMatrixAt(i, _m.compose(_p, _q, _s)); ballMesh.setColorAt(i, gumCols[bc[i]]);
   }
   ballMesh.count = nb; ballMesh.instanceMatrix.needsUpdate = true; ballMesh.instanceColor.needsUpdate = true;
-  const L = tiltCol.level;
   for (let i = 0; i < pads.length; i++) {
     const p = pads[i];
     _q.setFromAxisAngle(_z, p.ang); _p.set(p.cx, p.cy, PZ); padMesh.setMatrixAt(i, _m.compose(_p, _q, _s));
-    let t = p.ang / P.colourAngle; t = t > 1 ? 1 : t < -1 ? -1 : t;      // + = left end down, - = right end down
-    const e = Math.abs(t), s = e * e * (3 - 2 * e), to = t < 0 ? tiltCol.right : tiltCol.left;
-    padMesh.setColorAt(i, _c.setRGB(L.r + (to.r - L.r) * s, L.g + (to.g - L.g) * s, L.b + (to.b - L.b) * s, THREE.SRGBColorSpace));
+    const t = p.ang / P.colourAngle;
+    padMesh.setColorAt(i, tiltColour(t > 1 ? 1 : t < -1 ? -1 : t, _c));
   }
   padMesh.count = cookieMesh.count = pads.length;
   padMesh.instanceMatrix.needsUpdate = true; padMesh.instanceColor.needsUpdate = true;
@@ -427,14 +477,15 @@ fs.add(P, 'damping', 0.05, 4, 0.01).name('hinge damping');
 fs.add(P, 'bounce', 0, 0.8, 0.01);
 fs.add(P, 'friction', 0, 1, 0.01);
 fs.add(P, 'paused');
-const fc = gui.addFolder('Colour');
+const fc = gui.addFolder('Glass');
 fc.addColor(P, 'level').name('level').onChange(syncColours);
 fc.addColor(P, 'tipLeft').name('tips left').onChange(syncColours);
 fc.addColor(P, 'tipRight').name('tips right').onChange(syncColours);
 fc.add(P, 'colourAngle', 0.03, 0.7, 0.01).name('full colour at (rad)');
 fc.add(P, 'tint', 0, 1, 0.01).name('cast colour').onChange(syncLights);
-fc.add(P, 'caustics', 0, 3, 0.05).name('caustic edges').onChange(syncLights);
-fc.add(P, 'glow', 0, 0.4, 0.005).name('edge glow').onChange(syncLights);
+fc.add(P, 'density', 0.2, 4, 0.05).name('glass density').onChange(syncLights);
+fc.add(P, 'caustics', 0, 3, 0.05).name('caustic lines').onChange(syncLights);
+fc.add(P, 'dispersion', 0, 3, 0.05).name('dispersion').onChange(syncLights);
 const fl = gui.addFolder('Light');
 fl.add(P, 'key', 0, 8, 0.05).name('key light').onChange(syncLights);
 fl.add(P, 'fill', 0, 8, 0.05).name('fill light').onChange(syncLights);

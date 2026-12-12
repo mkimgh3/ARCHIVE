@@ -10,12 +10,14 @@
    TYPE none on screen
    LAYOUT one screen; canvas fills edge to edge; controls collapsed top-right (H hides) */
 html,body{height:100%;margin:0;background:#efebe5;overflow:hidden}
-canvas{display:block;width:100%;height:100%}
+canvas{position:fixed;inset:0;display:block;width:100%;height:100%}
+#safe{position:fixed;inset:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 #err{position:fixed;inset:0;display:grid;place-items:center;color:#333;font:15px system-ui,sans-serif;padding:24px;text-align:center}
 .lil-gui.root{top:env(safe-area-inset-top,0px)!important;right:env(safe-area-inset-right,0px)!important}
 </style>
 
 <div id="err" hidden></div>
+<div id="safe"></div>
 
 <script type="importmap">
 { "imports": {
@@ -332,15 +334,25 @@ function renderCookies() {
 /* ================================================================
    4. HEAD-ON FRAMING: orthographic, the board field fits the screen
    ================================================================ */
+// The canvas is fixed full-bleed and sized from its own box (not innerWidth/innerHeight), so phone
+// chrome and safe-area padding can't push it off-screen. The board is fitted inside the safe area.
+const safeEl = document.getElementById('safe');
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  const a = innerWidth / Math.max(1, innerHeight);
-  const minW = 2 * HALF_W + 1.8, minH = (ROWS - 1) * SY + 2.8;
+  const el = renderer.domElement;
+  const cw = Math.max(1, el.clientWidth), chh = Math.max(1, el.clientHeight);
+  renderer.setSize(cw, chh, false);
+  const ps = getComputedStyle(safeEl), px = v => parseFloat(v) || 0;
+  const it = px(ps.paddingTop), ir = px(ps.paddingRight), ib = px(ps.paddingBottom), il = px(ps.paddingLeft);
+  const sw = Math.max(1, cw - il - ir), sh = Math.max(1, chh - it - ib);
+  const a = sw / sh, margin = a < 1 ? 0.5 : 0.9;          // tighter margins on a phone held upright
+  const minW = 2 * HALF_W + 2 * margin, minH = (ROWS - 1) * SY + 2.8;
   let w, h;
   if (a >= minW / minH) { h = minH; w = h * a; } else { w = minW; h = w / a; }
-  Object.assign(view, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
+  const k = w / sw;                                        // world units per CSS pixel
+  Object.assign(view, { left: -w / 2 - il * k, right: w / 2 + ir * k, top: h / 2 + it * k, bottom: -h / 2 - ib * k });
   Object.assign(camera, view); camera.updateProjectionMatrix();
 }
+new ResizeObserver(resize).observe(renderer.domElement);
 addEventListener('resize', resize); resize();
 
 /* ================================================================

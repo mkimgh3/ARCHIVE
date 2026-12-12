@@ -1,12 +1,12 @@
 <title>Gumball plinko</title>
-<meta name="claude:search" content="A minimal, head-on 3D plinko: gumballs fall through rows of clear coloured acrylic boards that pivot on hinges, and each board casts a coloured shadow onto the white wall behind it. Only the board edges, the gumballs and the cast light are shown. A small controls panel tunes physics, lights and plastic colours.">
+<meta name="claude:search" content="A minimal, head-on 3D plinko that fills the screen: gumballs fall through rows of clear acrylic boards on stiff hinges. Each board is pastel green when level and turns red or blue as it tips right or left, casting that coloured light onto the white wall behind. A small controls panel tunes physics, lights and colours.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 /* VOICE occasion: quiet and minimal, the motion and cast light are the show
-   IDEA coloured acrylic edges hung on a white gallery wall, seen dead-on
+   IDEA acrylic edges hung on a white gallery wall, seen dead-on, running past the frame
    PICTURE full-screen orthographic view: board edges, gumballs, coloured shadows
-   COLOUR warm white wall, saturated acrylic hues, candy gumballs
+   COLOUR warm white wall; boards pastel green at rest, red / blue when tipped; candy gumballs
    TYPE none on screen
    LAYOUT one screen; canvas fills edge to edge; controls collapsed top-right (H hides) */
 html,body{height:100%;margin:0;background:#efebe5;overflow:hidden}
@@ -37,49 +37,53 @@ import GUI from 'lil-gui';
    1. PARAMETERS  (everything a port would want to tune lives here)
    ================================================================ */
 const P = {
-  speed: 1, dropRate: 3.2, dropper: 'sweep', maxBalls: 120,
-  gravity: 26, stiffness: 18, damping: 0.55, bounce: 0.25, friction: 0.45,
-  key: 1300, fill: 720, ambient: 0.65, keyX: -7, fillX: 8, exposure: 1.0,
-  palette: 'spectrum', tint: 0.92, caustics: 0.9, glow: 0.05, paused: false,
+  speed: 1, dropRate: 4, dropper: 'sweep', maxBalls: 140,
+  gravity: 26, stiffness: 45, damping: 0.9, bounce: 0.25, friction: 0.45,
+  key: 3.0, fill: 2.0, ambient: 0.65, keyX: -14, fillX: 16, exposure: 1.0,
+  level: '#a8e6b8', tipLeft: '#3b6bff', tipRight: '#ff3b3b', colourAngle: 0.2,
+  tint: 0.92, caustics: 0.9, glow: 0.05, paused: false,
 };
 
-// board geometry (world units; board centred on the origin, wall at z = 0)
+// geometry (world units; wall at z = 0, boards stand 5 cm off it)
 const R = 0.16;                         // gumball radius
-const ROWS = 10, COLS = 7;              // boards: even rows COLS, odd rows COLS-1
-const SX = 1.25, SY = 1.0;              // board pitch
+const SX = 1.25, SY = 1.0;              // board pitch (odd rows offset by half)
 const PA = 0.36, PB = 0.055, PD = 0.64; // board half-length, half-thickness, depth (into the wall)
-const PZ = 0.05 + PD / 2;               // board centre depth (5 cm off the wall)
-const ZM = PZ;                          // plane the gumballs roll in
-const ROW0 = (ROWS - 1) / 2 * SY;       // top row y
-const HALF_W = COLS * SX / 2;           // half-width of the board field
+const PZ = 0.05 + PD / 2, ZM = PZ;      // board centre depth = plane the gumballs roll in
 const LIMIT = 0.72;                     // hinge stop (rad)
 const INV_IB = 2.5 / (R * R);           // 1 / (2/5 m r^2), m = 1
-
-const PALETTES = {
-  spectrum: ['#ff2d55', '#ff7a1a', '#ffd21f', '#2ee06b', '#16c8f0', '#3a6bff', '#a64dff'],
-  candy:    ['#ff5fa2', '#7fe0ff', '#b28dff', '#ffe066', '#7dffb0', '#ff9b6a'],
-  warm:     ['#ff3b30', '#ff6a00', '#ffb000', '#ff2d75', '#ff8c4a'],
-  cool:     ['#00c2ff', '#3a6bff', '#7a5cff', '#00e0b0', '#2ee06b'],
-};
+const MAXP = 900;                       // board capacity (the grid is rebuilt to fill the screen)
+const FRAME = { portraitWidth: 9.5, landscapeHeight: 14 }; // world units across the safe area
 const GUMBALLS = ['#e8322b', '#f7c625', '#3aa845', '#2a6fd6', '#f57c1f', '#f05aa0', '#f4f1ea', '#7b4bc4'];
 
 /* ================================================================
    2. PHYSICS  (2D in the x-y plane; gumballs are discs, boards are
       boxes pinned at their centre with a torsion spring)
    ================================================================ */
-const MAXB = 220;
+const MAXB = 260;
 const bx = new Float32Array(MAXB), by = new Float32Array(MAXB);
 const bvx = new Float32Array(MAXB), bvy = new Float32Array(MAXB);
 const bw = new Float32Array(MAXB), ba = new Float32Array(MAXB);
 const bc = new Uint8Array(MAXB);
 let nb = 0;
 
-const rowN = r => (r % 2 === 0 ? COLS : COLS - 1);
-const pads = [], rowStart = [];
-for (let r = 0; r < ROWS; r++) {
-  rowStart.push(pads.length);
-  const n = rowN(r);
-  for (let c = 0; c < n; c++) pads.push({ cx: (c - (n - 1) / 2) * SX, cy: ROW0 - r * SY, hx: PA, hy: PB, ang: 0, om: 0, invI: 1 / 0.086, r, c });
+const view = { left: -8, right: 8, top: 7, bottom: -7 };
+let rows = [], pads = [], topRow = 0;
+
+// rows run from just under the top edge to past the bottom; every row overshoots both sides
+function buildGrid() {
+  rows = []; pads = [];
+  topRow = view.top - 1.3;
+  for (let r = 0; ; r++) {
+    const y = topRow - r * SY;
+    if (y < view.bottom - 0.8 || pads.length >= MAXP) break;
+    const off = r % 2 ? 0.5 : 0;
+    const cMin = Math.floor(view.left / SX - off) - 1, cMax = Math.ceil(view.right / SX - off) + 1;
+    const start = pads.length;
+    for (let c = cMin; c <= cMax && pads.length < MAXP; c++)
+      pads.push({ cx: (c + off) * SX, cy: y, hx: PA, hy: PB, ang: 0, om: 0, invI: 1 / 0.086 });
+    rows.push({ y, off, cMin, start, n: pads.length - start });
+  }
+  if (typeof padMesh !== 'undefined') padMesh.count = cookieMesh.count = pads.length;
 }
 
 function addBall(x, y, vx, vy) {
@@ -147,16 +151,15 @@ function ballBall() {
   }
 }
 
-// invisible dropper just above the top edge of the frame; balls leave through the bottom edge
-const view = { left: -8, right: 8, top: 6, bottom: -6 };
+// invisible dropper just above the top edge; gumballs leave through the bottom or sides
 const drop = { x: 0, tx: 0, t: 0, timer: 0, acc: 0 };
 
 function stepWorld(dt) {
   drop.t += dt;
-  const amp = HALF_W - 0.6;
-  if (P.dropper === 'sweep') drop.tx = amp * Math.sin(drop.t * 0.42) * Math.sin(drop.t * 0.13 + 1.2);
-  else if (P.dropper === 'center') drop.tx = 0;
-  else if ((drop.timer -= dt) <= 0) { drop.tx = (Math.random() * 2 - 1) * amp; drop.timer = 0.9 + Math.random(); }
+  const cx = (view.left + view.right) / 2, amp = (view.right - view.left) / 2 - 0.5;
+  if (P.dropper === 'sweep') drop.tx = cx + amp * Math.sin(drop.t * 0.35) * (0.65 + 0.35 * Math.sin(drop.t * 0.12 + 1.2));
+  else if (P.dropper === 'center') drop.tx = cx;
+  else if ((drop.timer -= dt) <= 0) { drop.tx = cx + (Math.random() * 2 - 1) * amp; drop.timer = 0.9 + Math.random(); }
   drop.x += (drop.tx - drop.x) * (1 - Math.exp(-dt * 3));
 
   drop.acc += dt * P.dropRate;
@@ -172,10 +175,10 @@ function stepWorld(dt) {
     for (let i = 0; i < nb; i++) { bvy[i] -= g; bw[i] *= 0.9995; }
     for (const p of pads) p.om += (-P.stiffness * p.ang - P.damping * p.om) * p.invI * h;
     for (let i = 0; i < nb; i++) {
-      const r = Math.round((ROW0 - by[i]) / SY);
-      if (r >= 0 && r < ROWS) {
-        const n2 = rowN(r), c0 = Math.round(bx[i] / SX + (n2 - 1) / 2);
-        for (let c = Math.max(0, c0 - 1); c <= Math.min(n2 - 1, c0 + 1); c++) ballBoard(i, pads[rowStart[r] + c]);
+      const r = Math.round((topRow - by[i]) / SY);
+      if (r >= 0 && r < rows.length) {
+        const row = rows[r], k0 = Math.round(bx[i] / SX - row.off) - row.cMin;
+        for (let k = Math.max(0, k0 - 1); k <= Math.min(row.n - 1, k0 + 1); k++) ballBoard(i, pads[row.start + k]);
       }
     }
     ballBall();
@@ -186,7 +189,8 @@ function stepWorld(dt) {
       else if (p.ang < -LIMIT) { p.ang = -LIMIT; if (p.om < 0) p.om *= -0.25; }
     }
   }
-  for (let i = nb - 1; i >= 0; i--) if (by[i] < view.bottom - 1.5 || !Number.isFinite(bx[i])) removeBall(i);
+  for (let i = nb - 1; i >= 0; i--)
+    if (by[i] < view.bottom - 1.5 || bx[i] < view.left - 2 || bx[i] > view.right + 2 || !Number.isFinite(bx[i])) removeBall(i);
 }
 
 /* ================================================================
@@ -224,15 +228,16 @@ M.acrylic.onBeforeCompile = sh => {
 };
 
 // the wall: one plane, larger than any frame
-const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), M.wall);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), M.wall);
 wall.receiveShadow = true; scene.add(wall);
 
-// boards (instanced)
-const NP = pads.length;
+// boards (instanced; count follows the grid)
 const padGeo = new RoundedBoxGeometry(2 * PA, 2 * PB, PD, 2, 0.025);
-const padMesh = new THREE.InstancedMesh(padGeo, M.acrylic, NP);
+const padMesh = new THREE.InstancedMesh(padGeo, M.acrylic, MAXP);
 padMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 padMesh.receiveShadow = true; padMesh.frustumCulled = false; scene.add(padMesh);
+padMesh.setColorAt(0, new THREE.Color(P.level));
+padMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
 
 // gumballs (instanced)
 const ballMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(R, 32, 20), M.gum, MAXB);
@@ -241,12 +246,13 @@ ballMesh.castShadow = true; ballMesh.receiveShadow = true; ballMesh.frustumCulle
 const gumCols = GUMBALLS.map(c => new THREE.Color(c));
 ballMesh.setColorAt(0, gumCols[0]);
 
-function applyPalette() {
-  const pal = PALETTES[P.palette].map(c => new THREE.Color(c));
-  pads.forEach((p, i) => padMesh.setColorAt(i, pal[(p.c + p.r * 2) % pal.length]));
-  padMesh.instanceColor.needsUpdate = true;
+// board colour follows tilt: level -> P.level, tipping right -> P.tipRight, tipping left -> P.tipLeft
+const tiltCol = { level: null, left: null, right: null };
+function syncColours() {
+  const s = hex => new THREE.Color(hex).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+  tiltCol.level = s(P.level); tiltCol.left = s(P.tipLeft); tiltCol.right = s(P.tipRight);
 }
-applyPalette();
+syncColours();
 
 /* ---- Coloured light through plastic ------------------------------
    Each spotlight gets a "transmittance cookie": the boards are drawn
@@ -288,35 +294,49 @@ const cookieMat = new THREE.ShaderMaterial({
   depthTest: false, depthWrite: false, side: THREE.FrontSide,
 });
 const cookieScene = new THREE.Scene();
-const cookieMesh = new THREE.InstancedMesh(padGeo, cookieMat, NP);
+const cookieMesh = new THREE.InstancedMesh(padGeo, cookieMat, MAXP);
 cookieMesh.instanceMatrix = padMesh.instanceMatrix;
 cookieMesh.instanceColor = padMesh.instanceColor;
 cookieMesh.frustumCulled = false; cookieScene.add(cookieMesh);
 
-const AIM = new THREE.Vector3(0, -0.8, 0);
 const COOKIE_SCALE = 0.5;   // cookie stores light x0.5 so caustic brightening up to 2x fits in RGBA8
-function makeSpot(color, x, y, z) {
-  const s = new THREE.SpotLight(color, 1, 0, 0.56, 0.75, 2);
-  s.position.set(x, y, z); s.target.position.copy(AIM);
+function makeSpot(color) {
+  const s = new THREE.SpotLight(color, 1, 0, 0.5, 0.2, 0);   // decay 0: even light across the wall
   s.castShadow = true; s.shadow.mapSize.set(2048, 2048);
-  s.shadow.camera.near = 6; s.shadow.camera.far = 48;
+  s.shadow.camera.near = 15; s.shadow.camera.far = 80;
   s.shadow.bias = -0.0004; s.shadow.normalBias = 0.02;
   s.rt = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, depthBuffer: false }); // MSAA keeps the cast edges clean
   s.map = s.rt.texture;
   scene.add(s, s.target);
   return s;
 }
-const keyLight = makeSpot('#fff1df', P.keyX, 11.9, 15);
-const fillLight = makeSpot('#e3eeff', P.fillX, 9.9, 13);
+const keyLight = makeSpot('#fff1df'), fillLight = makeSpot('#e3eeff');
+const KEY_OFF = { y: 25.4, z: 30 }, FILL_OFF = { y: 21.4, z: 26 };   // up and in front of the wall, far enough for near-parallel shadows
 const hemi = new THREE.HemisphereLight('#fffaf2', '#d9d2c8', P.ambient); scene.add(hemi);
+
+// aim both lights at the frame centre and open each cone just wide enough to cover the whole screen
+const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+function placeLights() {
+  const cx = (view.left + view.right) / 2, cy = (view.top + view.bottom) / 2;
+  for (const [s, off, x] of [[keyLight, KEY_OFF, P.keyX], [fillLight, FILL_OFF, P.fillX]]) {
+    s.target.position.set(cx, cy, 0);
+    s.position.set(cx + x, cy + off.y, off.z);
+    const axis = _a.subVectors(s.target.position, s.position).normalize();
+    let maxA = 0;
+    for (const [px, py] of [[view.left, view.top], [view.right, view.top], [view.left, view.bottom], [view.right, view.bottom]]) {
+      const v = _b.set(px, py, 0).sub(s.position).normalize();
+      maxA = Math.max(maxA, Math.acos(Math.min(1, Math.max(-1, v.dot(axis)))));
+    }
+    s.angle = Math.min(maxA * 1.15 + 0.02, 1.3);
+  }
+}
 
 function syncLights() {
   keyLight.intensity = P.key / COOKIE_SCALE; fillLight.intensity = P.fill / COOKIE_SCALE; hemi.intensity = P.ambient;
-  keyLight.position.x = P.keyX; fillLight.position.x = P.fillX;
   renderer.toneMappingExposure = P.exposure;
   cookieMat.uniforms.uTint.value = P.tint; cookieMat.uniforms.uCaustic.value = P.caustics; glowU.value = P.glow;
+  placeLights();
 }
-syncLights();
 
 const cookieClear = new THREE.Color(COOKIE_SCALE, COOKIE_SCALE, COOKIE_SCALE);
 function renderCookies() {
@@ -332,10 +352,9 @@ function renderCookies() {
 }
 
 /* ================================================================
-   4. HEAD-ON FRAMING: orthographic, the board field fits the screen
+   4. HEAD-ON FRAMING: orthographic, canvas sized from its own box,
+      board grid rebuilt to overfill the screen on every resize
    ================================================================ */
-// The canvas is fixed full-bleed and sized from its own box (not innerWidth/innerHeight), so phone
-// chrome and safe-area padding can't push it off-screen. The board is fitted inside the safe area.
 const safeEl = document.getElementById('safe');
 function resize() {
   const el = renderer.domElement;
@@ -343,30 +362,40 @@ function resize() {
   renderer.setSize(cw, chh, false);
   const ps = getComputedStyle(safeEl), px = v => parseFloat(v) || 0;
   const it = px(ps.paddingTop), ir = px(ps.paddingRight), ib = px(ps.paddingBottom), il = px(ps.paddingLeft);
-  const sw = Math.max(1, cw - il - ir), sh = Math.max(1, chh - it - ib);
-  const a = sw / sh, margin = a < 1 ? 0.5 : 0.9;          // tighter margins on a phone held upright
-  const minW = 2 * HALF_W + 2 * margin, minH = (ROWS - 1) * SY + 2.8;
+  const sw = Math.max(1, cw - il - ir), sh = Math.max(1, chh - it - ib), a = sw / sh;
   let w, h;
-  if (a >= minW / minH) { h = minH; w = h * a; } else { w = minW; h = w / a; }
+  if (a < 1) { w = FRAME.portraitWidth; h = w / a; } else { h = FRAME.landscapeHeight; w = h * a; }
   const k = w / sw;                                        // world units per CSS pixel
   Object.assign(view, { left: -w / 2 - il * k, right: w / 2 + ir * k, top: h / 2 + it * k, bottom: -h / 2 - ib * k });
   Object.assign(camera, view); camera.updateProjectionMatrix();
+  buildGrid();
+  placeLights();
 }
+resize();
+syncLights();
 new ResizeObserver(resize).observe(renderer.domElement);
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize);
 
 /* ================================================================
    5. SYNC + LOOP
    ================================================================ */
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _z = new THREE.Vector3(0, 0, 1);
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _z = new THREE.Vector3(0, 0, 1), _c = new THREE.Color();
 function syncInstances() {
   for (let i = 0; i < nb; i++) {
     _q.setFromAxisAngle(_z, ba[i]); _p.set(bx[i], by[i], ZM);
     ballMesh.setMatrixAt(i, _m.compose(_p, _q, _s)); ballMesh.setColorAt(i, gumCols[bc[i]]);
   }
   ballMesh.count = nb; ballMesh.instanceMatrix.needsUpdate = true; ballMesh.instanceColor.needsUpdate = true;
-  pads.forEach((p, i) => { _q.setFromAxisAngle(_z, p.ang); _p.set(p.cx, p.cy, PZ); padMesh.setMatrixAt(i, _m.compose(_p, _q, _s)); });
-  padMesh.instanceMatrix.needsUpdate = true;
+  const L = tiltCol.level;
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
+    _q.setFromAxisAngle(_z, p.ang); _p.set(p.cx, p.cy, PZ); padMesh.setMatrixAt(i, _m.compose(_p, _q, _s));
+    let t = p.ang / P.colourAngle; t = t > 1 ? 1 : t < -1 ? -1 : t;      // + = left end down, - = right end down
+    const e = Math.abs(t), s = e * e * (3 - 2 * e), to = t < 0 ? tiltCol.right : tiltCol.left;
+    padMesh.setColorAt(i, _c.setRGB(L.r + (to.r - L.r) * s, L.g + (to.g - L.g) * s, L.b + (to.b - L.b) * s, THREE.SRGBColorSpace));
+  }
+  padMesh.count = cookieMesh.count = pads.length;
+  padMesh.instanceMatrix.needsUpdate = true; padMesh.instanceColor.needsUpdate = true;
 }
 
 // open mid-run: pre-simulate a few seconds so the first frame is already busy
@@ -389,27 +418,30 @@ requestAnimationFrame(frame);
 const gui = new GUI({ title: 'Controls' });
 const fs = gui.addFolder('Simulation');
 fs.add(P, 'speed', 0.1, 2, 0.05).name('time scale');
-fs.add(P, 'dropRate', 0.5, 10, 0.1).name('drops / sec');
+fs.add(P, 'dropRate', 0.5, 12, 0.1).name('drops / sec');
 fs.add(P, 'dropper', ['sweep', 'center', 'random']).name('drop position');
-fs.add(P, 'maxBalls', 10, 200, 1).name('max gumballs');
+fs.add(P, 'maxBalls', 10, 250, 1).name('max gumballs');
 fs.add(P, 'gravity', 5, 60, 0.5);
-fs.add(P, 'stiffness', 2, 60, 0.5).name('hinge spring');
-fs.add(P, 'damping', 0.02, 3, 0.01).name('hinge damping');
+fs.add(P, 'stiffness', 5, 150, 1).name('hinge tension');
+fs.add(P, 'damping', 0.05, 4, 0.01).name('hinge damping');
 fs.add(P, 'bounce', 0, 0.8, 0.01);
 fs.add(P, 'friction', 0, 1, 0.01);
 fs.add(P, 'paused');
+const fc = gui.addFolder('Colour');
+fc.addColor(P, 'level').name('level').onChange(syncColours);
+fc.addColor(P, 'tipLeft').name('tips left').onChange(syncColours);
+fc.addColor(P, 'tipRight').name('tips right').onChange(syncColours);
+fc.add(P, 'colourAngle', 0.03, 0.7, 0.01).name('full colour at (rad)');
+fc.add(P, 'tint', 0, 1, 0.01).name('cast colour').onChange(syncLights);
+fc.add(P, 'caustics', 0, 3, 0.05).name('caustic edges').onChange(syncLights);
+fc.add(P, 'glow', 0, 0.4, 0.005).name('edge glow').onChange(syncLights);
 const fl = gui.addFolder('Light');
-fl.add(P, 'key', 0, 4000, 10).name('key light').onChange(syncLights);
-fl.add(P, 'fill', 0, 4000, 10).name('fill light').onChange(syncLights);
-fl.add(P, 'keyX', -16, 16, 0.1).name('key x').onChange(syncLights);
-fl.add(P, 'fillX', -16, 16, 0.1).name('fill x').onChange(syncLights);
+fl.add(P, 'key', 0, 8, 0.05).name('key light').onChange(syncLights);
+fl.add(P, 'fill', 0, 8, 0.05).name('fill light').onChange(syncLights);
+fl.add(P, 'keyX', -40, 40, 0.5).name('key x').onChange(syncLights);
+fl.add(P, 'fillX', -40, 40, 0.5).name('fill x').onChange(syncLights);
 fl.add(P, 'ambient', 0, 4, 0.05).onChange(syncLights);
 fl.add(P, 'exposure', 0.3, 2.5, 0.01).onChange(syncLights);
-const fp = gui.addFolder('Plastic');
-fp.add(P, 'palette', Object.keys(PALETTES)).onChange(applyPalette);
-fp.add(P, 'tint', 0, 1, 0.01).name('cast colour').onChange(syncLights);
-fp.add(P, 'caustics', 0, 3, 0.05).name('caustic edges').onChange(syncLights);
-fp.add(P, 'glow', 0, 0.4, 0.005).name('edge glow').onChange(syncLights);
 gui.close();
 addEventListener('keydown', e => { if (e.key === 'h' || e.key === 'H') gui.show(gui._hidden); });
 </script>

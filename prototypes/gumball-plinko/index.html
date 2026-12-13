@@ -8,22 +8,79 @@
    PICTURE full-screen orthographic view: board edges, gumballs, coloured shadows
    COLOUR warm white wall; glass sea-green at rest, ruby / cobalt when tipped; candy gumballs
    TYPE none on screen
-   LAYOUT one screen; canvas fills edge to edge; controls collapsed top-right (H hides) */
+   LAYOUT one screen; canvas fills edge to edge; round Adjust button bottom-right opens a slim
+          bottom sheet: tabs, a scrolling row of setting chips, one big slider (H toggles) */
 html,body{height:100%;margin:0;background:#efebe5;overflow:hidden}
 canvas{position:fixed;inset:0;display:block;width:100%;height:100%}
 #safe{position:fixed;inset:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 #err{position:fixed;inset:0;display:grid;place-items:center;color:#333;font:15px system-ui,sans-serif;padding:24px;text-align:center}
-.lil-gui.root{top:env(safe-area-inset-top,0px)!important;right:env(safe-area-inset-right,0px)!important}
+
+/* controls: dark smoked glass so it reads on the white wall; fades to just the slider while dragging */
+#fab{position:fixed;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));width:48px;height:48px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(26,24,22,.55);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
+#fab svg,.icon svg{width:20px;height:20px}
+#panel{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(520px,calc(100% - 20px));padding:8px 10px 10px;border-radius:18px;background:rgba(26,24,22,.6);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border:1px solid rgba(255,255,255,.14);color:#f6f3ee;font:14px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;transition:background .25s,border-color .25s}
+[hidden]{display:none!important}
+#panel button{font:inherit;color:inherit;cursor:pointer}
+.head{display:flex;align-items:center;gap:6px;transition:opacity .2s}
+.tabs{display:flex;gap:2px;flex:1;min-width:0;background:rgba(255,255,255,.08);border-radius:10px;padding:2px}
+.tabs button{flex:1;min-width:0;min-height:34px;border:0;border-radius:8px;background:none;font-weight:600;opacity:.72}
+#panel .tabs button[aria-selected=true]{background:rgba(255,255,255,.92);color:#1b1917;opacity:1}
+.icon{flex:none;width:38px;height:38px;border:0;border-radius:10px;background:rgba(255,255,255,.08);display:grid;place-items:center;padding:0}
+.icon:active,.chip:active,.seg button:active{transform:scale(.96)}
+#chips{position:relative;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 0 8px;transition:opacity .2s}
+#chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:42px;padding:4px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);text-align:left;white-space:nowrap}
+.chip small{display:block;font-size:12px;opacity:.7}
+.chip b{display:flex;align-items:center;gap:6px;font-weight:600;font-variant-numeric:tabular-nums}
+#panel .chip[aria-selected=true]{background:#fff;color:#1b1917;border-color:#fff}
+.sw{display:inline-block;width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+#edit{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 10px;border-radius:12px;background:rgba(255,255,255,.06);transition:background .2s}
+#edit input[type=range]{flex:1;min-width:0;height:44px;margin:0;background:none;-webkit-appearance:none;appearance:none;touch-action:none}
+#edit input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,#fff var(--p,50%),rgba(255,255,255,.22) var(--p,50%))}
+#edit input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+#edit input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}
+#edit input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:#fff}
+#edit input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+#edit output{flex:none;min-width:4.2em;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:4px;flex:1}
+.seg button{flex:1;min-height:38px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:none;font-weight:600}
+#panel .seg button[aria-pressed=true]{background:#fff;color:#1b1917;border-color:#fff}
+.colour{display:flex;align-items:center;gap:12px;flex:1;min-height:44px;cursor:pointer}
+.colour input{width:52px;height:34px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer}
+.colour input::-webkit-color-swatch-wrapper{padding:0}
+.colour input::-webkit-color-swatch{border:0;border-radius:8px}
+.colour span{font-weight:600;font-variant-numeric:tabular-nums}
+.colour em{font-style:normal;opacity:.65;font-size:13px}
+#panel.peek{background:transparent;border-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+#panel.peek .head,#panel.peek #chips{opacity:0;pointer-events:none}
+#panel.peek #edit{background:rgba(26,24,22,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 </style>
 
 <div id="err" hidden></div>
 <div id="safe"></div>
 
+<button id="fab" type="button" aria-label="Adjust" aria-expanded="false" aria-controls="panel">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1"/><circle cx="16" cy="6" r="2.4"/><circle cx="10" cy="12" r="2.4"/><circle cx="18" cy="18" r="2.4"/></svg>
+</button>
+<section id="panel" hidden aria-label="Adjust">
+  <div class="head">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="Motion" aria-selected="true">Motion</button>
+      <button type="button" role="tab" data-tab="Glass" aria-selected="false">Glass</button>
+      <button type="button" role="tab" data-tab="Light" aria-selected="false">Light</button>
+    </div>
+    <button class="icon" id="pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></svg></button>
+    <button class="icon" id="reset" type="button" aria-label="Reset this tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></svg></button>
+    <button class="icon" id="close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+  <div id="chips" role="tablist" aria-label="Setting"></div>
+  <div id="edit"></div>
+</section>
+
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-  "lil-gui": "https://cdn.jsdelivr.net/npm/lil-gui@0.19.2/dist/lil-gui.esm.min.js"
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
 
@@ -31,7 +88,6 @@ canvas{position:fixed;inset:0;display:block;width:100%;height:100%}
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import GUI from 'lil-gui';
 
 /* ================================================================
    1. PARAMETERS  (everything a port would want to tune lives here)
@@ -463,36 +519,133 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 /* ================================================================
-   6. CONTROLS  (H toggles the panel)
+   6. CONTROLS: a slim bottom sheet. Pick a setting chip, drag one big
+      slider; while dragging, everything but the slider fades away so
+      the board shows through. H toggles, Esc closes.
    ================================================================ */
-const gui = new GUI({ title: 'Controls' });
-const fs = gui.addFolder('Simulation');
-fs.add(P, 'speed', 0.1, 2, 0.05).name('time scale');
-fs.add(P, 'dropRate', 0.5, 12, 0.1).name('drops / sec');
-fs.add(P, 'dropper', ['sweep', 'center', 'random']).name('drop position');
-fs.add(P, 'maxBalls', 10, 250, 1).name('max gumballs');
-fs.add(P, 'gravity', 5, 60, 0.5);
-fs.add(P, 'stiffness', 5, 150, 1).name('hinge tension');
-fs.add(P, 'damping', 0.05, 4, 0.01).name('hinge damping');
-fs.add(P, 'bounce', 0, 0.8, 0.01);
-fs.add(P, 'friction', 0, 1, 0.01);
-fs.add(P, 'paused');
-const fc = gui.addFolder('Glass');
-fc.addColor(P, 'level').name('level').onChange(syncColours);
-fc.addColor(P, 'tipLeft').name('tips left').onChange(syncColours);
-fc.addColor(P, 'tipRight').name('tips right').onChange(syncColours);
-fc.add(P, 'colourAngle', 0.03, 0.7, 0.01).name('full colour at (rad)');
-fc.add(P, 'tint', 0, 1, 0.01).name('cast colour').onChange(syncLights);
-fc.add(P, 'density', 0.2, 4, 0.05).name('glass density').onChange(syncLights);
-fc.add(P, 'caustics', 0, 3, 0.05).name('caustic lines').onChange(syncLights);
-fc.add(P, 'dispersion', 0, 3, 0.05).name('dispersion').onChange(syncLights);
-const fl = gui.addFolder('Light');
-fl.add(P, 'key', 0, 8, 0.05).name('key light').onChange(syncLights);
-fl.add(P, 'fill', 0, 8, 0.05).name('fill light').onChange(syncLights);
-fl.add(P, 'keyX', -40, 40, 0.5).name('key x').onChange(syncLights);
-fl.add(P, 'fillX', -40, 40, 0.5).name('fill x').onChange(syncLights);
-fl.add(P, 'ambient', 0, 4, 0.05).onChange(syncLights);
-fl.add(P, 'exposure', 0.3, 2.5, 0.01).onChange(syncLights);
-gui.close();
-addEventListener('keydown', e => { if (e.key === 'h' || e.key === 'H') gui.show(gui._hidden); });
+const DEFAULTS = { ...P };
+const pct = v => Math.round(v * 100) + '%', deg = v => Math.round(v * 180 / Math.PI) + '°';
+const CONTROLS = {
+  Motion: [
+    { k: 'speed', name: 'Time scale', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { k: 'dropRate', name: 'Drops / sec', min: 0.5, max: 12, step: 0.1 },
+    { k: 'dropper', name: 'Drop position', options: ['sweep', 'center', 'random'] },
+    { k: 'stiffness', name: 'Hinge tension', min: 5, max: 150, step: 1 },
+    { k: 'damping', name: 'Hinge damping', min: 0.05, max: 4, step: 0.01 },
+    { k: 'gravity', name: 'Gravity', min: 5, max: 60, step: 0.5 },
+    { k: 'bounce', name: 'Bounce', min: 0, max: 0.8, step: 0.01 },
+    { k: 'friction', name: 'Friction', min: 0, max: 1, step: 0.01 },
+    { k: 'maxBalls', name: 'Max gumballs', min: 10, max: 250, step: 1 },
+  ],
+  Glass: [
+    { k: 'level', name: 'Level', color: true, on: syncColours },
+    { k: 'tipLeft', name: 'Tips left', color: true, on: syncColours },
+    { k: 'tipRight', name: 'Tips right', color: true, on: syncColours },
+    { k: 'colourAngle', name: 'Full colour at', min: 0.03, max: 0.7, step: 0.01, fmt: deg },
+    { k: 'tint', name: 'Cast colour', min: 0, max: 1, step: 0.01, fmt: pct, on: syncLights },
+    { k: 'density', name: 'Glass density', min: 0.2, max: 4, step: 0.05, on: syncLights },
+    { k: 'caustics', name: 'Caustic lines', min: 0, max: 3, step: 0.05, on: syncLights },
+    { k: 'dispersion', name: 'Dispersion', min: 0, max: 3, step: 0.05, on: syncLights },
+  ],
+  Light: [
+    { k: 'key', name: 'Key light', min: 0, max: 8, step: 0.05, on: syncLights },
+    { k: 'fill', name: 'Fill light', min: 0, max: 8, step: 0.05, on: syncLights },
+    { k: 'keyX', name: 'Key position', min: -40, max: 40, step: 0.5, on: syncLights },
+    { k: 'fillX', name: 'Fill position', min: -40, max: 40, step: 0.5, on: syncLights },
+    { k: 'ambient', name: 'Ambient', min: 0, max: 4, step: 0.05, on: syncLights },
+    { k: 'exposure', name: 'Exposure', min: 0.3, max: 2.5, step: 0.01, on: syncLights },
+  ],
+};
+const ui = { tab: 'Motion', sel: { Motion: 0, Glass: 0, Light: 0 } };
+const $ = id => document.getElementById(id);
+const panel = $('panel'), fab = $('fab'), chipsEl = $('chips'), editEl = $('edit');
+const valueText = c => c.fmt ? c.fmt(P[c.k]) : Number(P[c.k]).toFixed(c.step >= 1 ? 0 : c.step >= 0.1 ? 1 : 2);
+
+function chipValue(c, el) {
+  el.replaceChildren();
+  if (c.color) { const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = P[c.k]; el.append(sw, P[c.k].toUpperCase()); }
+  else if (c.options) el.textContent = P[c.k][0].toUpperCase() + P[c.k].slice(1);
+  else el.textContent = valueText(c);
+}
+function setVal(c, v) { P[c.k] = v; if (c.on) c.on(); if (c._v) chipValue(c, c._v); }
+
+function renderChips() {
+  const list = CONTROLS[ui.tab], cur = ui.sel[ui.tab];
+  chipsEl.replaceChildren(...list.map((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(i === cur));
+    const n = document.createElement('small'); n.textContent = c.name;
+    const v = document.createElement('b'); chipValue(c, v); c._v = v;
+    b.append(n, v);
+    b.addEventListener('click', () => { ui.sel[ui.tab] = i; renderChips(); renderEditor(); });
+    return b;
+  }));
+  const ch = chipsEl.children[cur];
+  if (ch && (ch.offsetLeft < chipsEl.scrollLeft || ch.offsetLeft + ch.offsetWidth > chipsEl.scrollLeft + chipsEl.clientWidth))
+    chipsEl.scrollTo({ left: ch.offsetLeft - 8, behavior: 'smooth' });
+}
+
+const peekOn = () => panel.classList.add('peek'), peekOff = () => panel.classList.remove('peek');
+for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) addEventListener(ev, peekOff);
+
+function renderEditor() {
+  const c = CONTROLS[ui.tab][ui.sel[ui.tab]];
+  editEl.replaceChildren();
+  if (c.options) {
+    const g = document.createElement('div'); g.className = 'seg';
+    for (const o of c.options) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = o[0].toUpperCase() + o.slice(1); b.setAttribute('aria-pressed', String(P[c.k] === o));
+      b.addEventListener('click', () => { setVal(c, o); renderEditor(); });
+      g.append(b);
+    }
+    editEl.append(g); return;
+  }
+  if (c.color) {
+    const lab = document.createElement('label'); lab.className = 'colour';
+    const inp = document.createElement('input'); inp.type = 'color'; inp.id = 'colour-' + c.k; inp.value = P[c.k];
+    const hex = document.createElement('span'); hex.textContent = P[c.k].toUpperCase();
+    const hint = document.createElement('em'); hint.textContent = 'Tap the swatch to change';
+    inp.addEventListener('input', () => { setVal(c, inp.value); hex.textContent = inp.value.toUpperCase(); });
+    lab.append(inp, hex, hint); editEl.append(lab); return;
+  }
+  const r = document.createElement('input');
+  Object.assign(r, { type: 'range', id: 'ctl-' + c.k, min: c.min, max: c.max, step: c.step, value: P[c.k] });
+  r.setAttribute('aria-label', c.name);
+  const out = document.createElement('output'); out.htmlFor = r.id;
+  const paint = () => { r.style.setProperty('--p', ((r.value - c.min) / (c.max - c.min) * 100) + '%'); out.textContent = valueText(c); };
+  r.addEventListener('input', () => { setVal(c, parseFloat(r.value)); paint(); });
+  r.addEventListener('pointerdown', peekOn);
+  r.addEventListener('touchstart', peekOn, { passive: true });
+  r.addEventListener('change', peekOff);
+  paint(); editEl.append(r, out);
+}
+
+for (const t of document.querySelectorAll('.tabs button')) t.addEventListener('click', () => {
+  ui.tab = t.dataset.tab;
+  for (const x of document.querySelectorAll('.tabs button')) x.setAttribute('aria-selected', String(x === t));
+  renderChips(); renderEditor();
+});
+const PAUSE = '<path d="M9 6v12M15 6v12"/>', PLAY = '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>';
+$('pause').addEventListener('click', e => {
+  P.paused = !P.paused;
+  const b = e.currentTarget; b.setAttribute('aria-label', P.paused ? 'Play' : 'Pause');
+  b.querySelector('svg').innerHTML = P.paused ? PLAY : PAUSE;
+});
+$('reset').addEventListener('click', () => {
+  for (const c of CONTROLS[ui.tab]) P[c.k] = DEFAULTS[c.k];
+  syncColours(); syncLights(); renderChips(); renderEditor();
+});
+function openPanel(open) {
+  panel.hidden = !open; fab.hidden = open; fab.setAttribute('aria-expanded', String(open));
+  if (open) { renderChips(); renderEditor(); }
+}
+fab.addEventListener('click', () => openPanel(true));
+$('close').addEventListener('click', () => openPanel(false));
+addEventListener('keydown', e => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.key === 'h' || e.key === 'H') openPanel(panel.hidden);
+  else if (e.key === 'Escape') openPanel(false);
+});
+renderChips(); renderEditor();
 </script>

@@ -104,8 +104,15 @@ const P = {
   tint: 0.95, density: 1.6, caustics: 1, dispersion: 1, paused: false,
   res: 'auto', stats: 'off',
 };
-for (const [k, v] of new URLSearchParams(location.search))
-  if (k in P) P[k] = typeof P[k] === 'number' ? (parseFloat(v) || P[k]) : typeof P[k] === 'boolean' ? v === 'true' : v;
+const OPTIONS = { dropper: ['sweep', 'center', 'random'], res: ['auto', '1x', '1.5x', '2x'], stats: ['off', 'on'] };
+for (const [k, v] of new URLSearchParams(location.search)) {
+  if (!(k in P)) continue;
+  if (typeof P[k] === 'number') { const n = parseFloat(v); if (Number.isFinite(n)) P[k] = n; }
+  else if (typeof P[k] === 'boolean') P[k] = v === 'true' || v === '1';
+  else if (OPTIONS[k]) { if (OPTIONS[k].includes(v)) P[k] = v; }
+  else if (/^#?[0-9a-f]{6}$/i.test(v)) P[k] = '#' + v.replace('#', '').toLowerCase();   // colours
+}
+let needsRender = true;                 // set by anything that changes the picture while paused
 
 // geometry (world units; wall at z = 0, boards stand 5 cm off it)
 const R = 0.16;                         // gumball radius
@@ -130,6 +137,7 @@ const GUMBALLS = ['#e8322b', '#f7c625', '#3aa845', '#2a6fd6', '#f57c1f', '#f05aa
 const bx = new Float32Array(MAXB), by = new Float32Array(MAXB);
 const bvx = new Float32Array(MAXB), bvy = new Float32Array(MAXB);
 const bw = new Float32Array(MAXB);
+const pbx = new Float32Array(MAXB), pby = new Float32Array(MAXB);   // positions one step back, for drawing between steps
 const bc = new Uint8Array(MAXB);
 const ord = new Int16Array(MAXB);       // ball indices sorted by x (kept nearly sorted between steps)
 let nb = 0, ballsChanged = true;
@@ -148,7 +156,7 @@ function buildGrid() {
     const cMin = Math.floor(view.left / SX - off) - 1, cMax = Math.ceil(view.right / SX - off) + 1;
     const start = pads.length;
     for (let c = cMin; c <= cMax && pads.length < MAXP; c++)
-      pads.push({ cx: (c + off) * SX, cy: y, hx: PA, hy: PB, ang: 0, om: 0, invI: 1 / 0.086, awake: false, quiet: 0, dirty: true });
+      pads.push({ cx: (c + off) * SX, cy: y, hx: PA, hy: PB, ang: 0, pang: 0, om: 0, invI: 1 / 0.086, awake: false, quiet: 0, dirty: true });
     rows.push({ y, off, cMin, start, n: pads.length - start });
   }
   if (typeof padMesh !== 'undefined') padMesh.count = cookieMesh.count = pads.length;
@@ -156,13 +164,13 @@ function buildGrid() {
 
 function addBall(x, y, vx, vy) {
   if (nb >= MAXB) return;
-  bx[nb] = x; by[nb] = y; bvx[nb] = vx; bvy[nb] = vy; bw[nb] = 0;
+  bx[nb] = pbx[nb] = x; by[nb] = pby[nb] = y; bvx[nb] = vx; bvy[nb] = vy; bw[nb] = 0;
   bc[nb] = (Math.random() * GUMBALLS.length) | 0;
   ord[nb] = nb; nb++; ballsChanged = true;
 }
 function removeBall(i) {
   const last = --nb;
-  bx[i] = bx[last]; by[i] = by[last]; bvx[i] = bvx[last]; bvy[i] = bvy[last]; bw[i] = bw[last]; bc[i] = bc[last];
+  bx[i] = bx[last]; by[i] = by[last]; pbx[i] = pbx[last]; pby[i] = pby[last]; bvx[i] = bvx[last]; bvy[i] = bvy[last]; bw[i] = bw[last]; bc[i] = bc[last];
   let w = 0;                            // drop i from the sorted list, rename `last` to i
   for (let a = 0; a <= last; a++) { const v = ord[a]; if (v !== i) ord[w++] = v === last ? i : v; }
   ballsChanged = true;
@@ -256,7 +264,7 @@ function substep(h) {
     if (p.ang > LIMIT) { p.ang = LIMIT; if (p.om > 0) p.om *= -0.25; }
     else if (p.ang < -LIMIT) { p.ang = -LIMIT; if (p.om < 0) p.om *= -0.25; }
     if (Math.abs(p.ang) < 2e-4 && Math.abs(p.om) < 2e-3) {
-      if (++p.quiet > 90) { p.ang = 0; p.om = 0; p.awake = false; p.dirty = true; }   // settled: sleep
+      if (++p.quiet > 90) { p.ang = p.pang = 0; p.om = 0; p.awake = false; p.dirty = true; }   // settled: sleep
     } else p.quiet = 0;
   }
 }
@@ -280,9 +288,15 @@ function stepWorld(dt) {
   }
 
   simAcc += dt;
-  let n = 0;
-  while (simAcc >= H && n < MAX_STEPS) { substep(H); simAcc -= H; n++; }
-  if (n === MAX_STEPS) simAcc = 0;      // drop the backlog instead of spiralling
+  const n = Math.min(Math.floor(simAcc / H), MAX_STEPS);
+  for (let s = 0; s < n; s++) {
+    if (s === n - 1) {                  // remember the state before the last step; frames draw in between
+      for (let i = 0; i < nb; i++) { pbx[i] = bx[i]; pby[i] = by[i]; }
+      for (let k = 0; k < pads.length; k++) { const p = pads[k]; if (p.awake) p.pang = p.ang; }
+    }
+    substep(H);
+  }
+  simAcc = n === MAX_STEPS ? 0 : simAcc - n * H;   // over the cap: drop the backlog instead of spiralling
 
   for (let i = nb - 1; i >= 0; i--)
     if (by[i] < view.bottom - 1.5 || bx[i] < view.left - 2 || bx[i] > view.right + 2 || !Number.isFinite(bx[i])) removeBall(i);
@@ -304,28 +318,48 @@ try {
 renderer.toneMapping = THREE.NeutralToneMapping;
 document.body.prepend(renderer.domElement);
 
-// resolution: phones start at 1.5x, desktops at 2x; "auto" steps down 0.25x at a time while frames run slow
-const perf = { cur: 1, ceil: 2, sum: 0, n: 0, skip: 30 };
+/* Resolution: phones start at 1.5x, desktops at 2x. "auto" watches the
+   average gap between drawn frames (60 at a time):
+   - under ~45 fps it steps down 0.25x, then checks the step helped. If it
+     didn't, the limit is something else (a 30 fps cap in Low Power Mode,
+     an untapped iframe) and it goes back and stays.
+   - after ~5 s of smooth frames it steps back up, but never again to a
+     level that just proved too slow.                                   */
+const perf = { cur: 1, base: 2, sum: 0, n: 0, skip: 30, probe: false, prev: 0, slowAvg: 0, held: 0, fast: 0, upCap: 99, justUp: false };
 function baseRatio() {
   const coarse = matchMedia('(pointer: coarse)').matches;
   return Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
 }
-function applyRes() {
-  perf.ceil = baseRatio();
-  perf.cur = P.res === 'auto' ? perf.ceil : Math.min(parseFloat(P.res), Math.max(1, devicePixelRatio || 1));
-  perf.sum = perf.n = 0; perf.skip = 30;
-  renderer.setPixelRatio(perf.cur);
+function setRatio(r) {
+  perf.cur = r; perf.sum = perf.n = 0; perf.skip = 20;
+  renderer.setPixelRatio(r);            // this clears the canvas, so always redraw
+  needsRender = true;
 }
-function adaptRes(ms) {
+function applyRes() {
+  perf.base = baseRatio();
+  Object.assign(perf, { probe: false, held: 0, fast: 0, upCap: 99, justUp: false });
+  setRatio(P.res === 'auto' ? perf.base : Math.min(parseFloat(P.res), Math.max(1, devicePixelRatio || 1)));
+  perf.skip = 30;
+}
+function adaptRes(ms) {                 // called only for frames that were drawn while running
   if (P.res !== 'auto' || ms > 250) return;            // ignore tab switches and hitches
   if (perf.skip > 0) { perf.skip--; return; }
   perf.sum += ms;
   if (++perf.n < 60) return;
   const avg = perf.sum / perf.n; perf.sum = perf.n = 0;
-  if (avg > 22 && perf.cur > 1) {                      // under ~45 fps
-    perf.cur = Math.max(1, perf.cur - 0.25); perf.ceil = perf.cur;
-    renderer.setPixelRatio(perf.cur); perf.skip = 20;
+  const wasUp = perf.justUp; perf.justUp = false;
+  if (perf.probe) {                                    // judge the last step down
+    perf.probe = false;
+    if (avg > 0.92 * perf.slowAvg) { perf.held = perf.slowAvg; setRatio(perf.prev); }   // no help: undo and hold
+    return;
   }
+  if (avg > 22 && perf.cur > 1 && (!perf.held || avg > 1.25 * perf.held)) {           // under ~45 fps
+    if (wasUp) perf.upCap = perf.cur - 0.25;          // that step up was one too many
+    Object.assign(perf, { prev: perf.cur, slowAvg: avg, probe: true, held: 0, fast: 0 });
+    setRatio(Math.max(1, perf.cur - 0.25));
+  } else if (avg < 18 && perf.cur < Math.min(perf.base, perf.upCap) - 1e-6) {
+    if (++perf.fast >= 5) { perf.fast = 0; perf.justUp = true; setRatio(Math.min(perf.base, perf.upCap, perf.cur + 0.25)); }
+  } else perf.fast = 0;
 }
 applyRes();
 
@@ -555,7 +589,8 @@ const cookieMat = new THREE.ShaderMaterial({
       float edge = e3.x + e3.y + e3.z - lo - hi;
       t *= mix(0.42, 1.0, smoothstep(0.0, 0.085, edge));             // bevel refracts light away
       vec3 centre = 0.11 + vec3(-0.022, 0.0, 0.022) * uDisp;         // red bends least, blue most
-      vec3 band = exp(-pow((edge - centre) / 0.032, vec3(2.0)));
+      vec3 z = (edge - centre) / 0.032;
+      vec3 band = exp(-z * z);
       t += uCaustic * 0.75 * band * mix(vec3(1.0), sqrt(absorb), 0.6); // focused light just inside the edge
       gl_FragColor = vec4(t, 1.0);
     }`,
@@ -635,7 +670,6 @@ function renderCookies() {
    4. HEAD-ON FRAMING: orthographic, canvas sized from its own box,
       board grid rebuilt to overfill the screen on every resize
    ================================================================ */
-let needsRender = true;
 const safeEl = document.getElementById('safe');
 function resize() {
   const el = renderer.domElement;
@@ -665,7 +699,8 @@ addEventListener('resize', resize);
 let movingPads = 0;
 function syncInstances() {
   const bm = ballMesh.instanceMatrix.array;
-  for (let i = 0; i < nb; i++) { const o = i * 16; bm[o + 12] = bx[i]; bm[o + 13] = by[i]; bm[o + 14] = ZM; }
+  const f = simAcc / H;                 // how far between the last two physics steps this frame falls
+  for (let i = 0; i < nb; i++) { const o = i * 16; bm[o + 12] = pbx[i] + (bx[i] - pbx[i]) * f; bm[o + 13] = pby[i] + (by[i] - pby[i]) * f; bm[o + 14] = ZM; }
   ballMesh.count = discMesh.count = nb; ballMesh.instanceMatrix.needsUpdate = true;
   if (ballsChanged) {
     const bcA = ballMesh.instanceColor.array;
@@ -680,12 +715,13 @@ function syncInstances() {
     if (!p.awake && !p.dirty) continue;
     if (p.awake) movingPads++;
     p.dirty = false; any = true;
-    const c = Math.cos(p.ang), s = Math.sin(p.ang), o = i * 16;   // rotation about z, column-major
+    const ang = p.pang + (p.ang - p.pang) * f;
+    const c = Math.cos(ang), s = Math.sin(ang), o = i * 16;       // rotation about z, column-major
     pm[o] = c; pm[o + 1] = s; pm[o + 2] = 0; pm[o + 3] = 0;
     pm[o + 4] = -s; pm[o + 5] = c; pm[o + 6] = 0; pm[o + 7] = 0;
     pm[o + 8] = 0; pm[o + 9] = 0; pm[o + 10] = 1; pm[o + 11] = 0;
     pm[o + 12] = p.cx; pm[o + 13] = p.cy; pm[o + 14] = PZ; pm[o + 15] = 1;
-    let t = p.ang * inv; t = t > 1 ? 1 : t < -1 ? -1 : t;
+    let t = ang * inv; t = t > 1 ? 1 : t < -1 ? -1 : t;
     const l = Math.round((t + 1) * LUT_N) * 3;
     pc[i * 3] = LUT[l]; pc[i * 3 + 1] = LUT[l + 1]; pc[i * 3 + 2] = LUT[l + 2];
   }
@@ -719,8 +755,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const ms = now - last, dt = Math.min(ms / 1000, 1 / 30); last = now;
   const t0 = performance.now();
-  adaptRes(ms);
-  if (!P.paused) { stepWorld(dt * P.speed); needsRender = true; }
+  if (!P.paused) { stepWorld(dt * P.speed); needsRender = true; adaptRes(ms); }
   if (needsRender) {                    // while paused, only redraw when something changes
     syncInstances();
     renderCookies();
@@ -742,15 +777,15 @@ const CONTROLS = {
   Motion: [
     { k: 'speed', name: 'Time scale', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { k: 'dropRate', name: 'Drops / sec', min: 0.5, max: 12, step: 0.1 },
-    { k: 'dropper', name: 'Drop position', options: ['sweep', 'center', 'random'] },
+    { k: 'dropper', name: 'Drop position', options: OPTIONS.dropper },
     { k: 'stiffness', name: 'Hinge tension', min: 5, max: 150, step: 1 },
     { k: 'damping', name: 'Hinge damping', min: 0.05, max: 4, step: 0.01 },
     { k: 'gravity', name: 'Gravity', min: 5, max: 60, step: 0.5 },
     { k: 'bounce', name: 'Bounce', min: 0, max: 0.8, step: 0.01 },
     { k: 'friction', name: 'Friction', min: 0, max: 1, step: 0.01 },
     { k: 'maxBalls', name: 'Max gumballs', min: 10, max: 250, step: 1 },
-    { k: 'res', name: 'Resolution', options: ['auto', '1x', '1.5x', '2x'], on: applyRes },
-    { k: 'stats', name: 'Frame stats', options: ['off', 'on'], on: syncStats },
+    { k: 'res', name: 'Resolution', options: OPTIONS.res, on: applyRes },
+    { k: 'stats', name: 'Frame stats', options: OPTIONS.stats, on: syncStats },
   ],
   Glass: [
     { k: 'level', name: 'Level', color: true, on: syncColours },
@@ -842,11 +877,12 @@ for (const t of document.querySelectorAll('.tabs button')) t.addEventListener('c
   renderChips(); renderEditor();
 });
 const PAUSE = '<path d="M9 6v12M15 6v12"/>', PLAY = '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>';
-$('pause').addEventListener('click', e => {
-  P.paused = !P.paused; last = performance.now();
-  const b = e.currentTarget; b.setAttribute('aria-label', P.paused ? 'Play' : 'Pause');
+function syncPause() {
+  const b = $('pause'); b.setAttribute('aria-label', P.paused ? 'Play' : 'Pause');
   b.querySelector('svg').innerHTML = P.paused ? PLAY : PAUSE;
-});
+}
+$('pause').addEventListener('click', () => { P.paused = !P.paused; syncPause(); });
+syncPause();
 $('reset').addEventListener('click', () => {
   for (const c of CONTROLS[ui.tab]) P[c.k] = DEFAULTS[c.k];
   syncColours(); syncLights(); applyRes(); syncStats(); renderChips(); renderEditor();
